@@ -8,6 +8,8 @@ sparklines, and sockets.
 It can also load a saved `lots` dump from disk — live sampling is not
 required.
 
+![onload-lots-tui showing packet buffers, VI rings, rates, and sockets](screenshot.png)
+
 ## Requirements
 
 - C++17 compiler (`g++`)
@@ -126,6 +128,7 @@ Backspace, and left/right.
 onload-lots-tui/
   Makefile
   README.md
+  screenshot.png
   src/
     main.cpp
     model.hpp
