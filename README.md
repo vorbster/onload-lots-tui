@@ -67,6 +67,7 @@ Print a text snapshot and exit:
 |---|---|
 | `-n, --interval SEC` | Refresh interval (default `1.0`, min `0.2`) |
 | `-c, --cmd PATH` | `onload_stackdump` binary |
+| `-s, --sudo` | Run only `onload_stackdump` via `sudo` |
 | `-f, --file PATH` | Parse a saved lots dump instead of launching |
 | `--once` | Print a parsed snapshot and exit |
 | `-h, --help` | Usage |
@@ -79,6 +80,27 @@ Capture a dump to inspect later:
 ```bash
 onload_stackdump lots > dump.lots
 ./onload-lots-tui dump.lots
+```
+
+## sudo
+
+On some servers `onload_stackdump` must run as root. The TUI itself stays
+unprivileged; only the dump command is wrapped:
+
+```bash
+./onload-lots-tui --sudo
+./onload-lots-tui -s --once
+```
+
+If `sudo -n` succeeds (NOPASSWD or a cached ticket), no password is asked.
+Otherwise the password is read once from the terminal with echo off and
+fed to `sudo -S` on each sample, so a short sudo timestamp timeout does
+not stop a long-running dashboard.
+
+Example sudoers fragment so operators do not need a password:
+
+```
+%onload ALL=(root) NOPASSWD: /usr/bin/onload_stackdump
 ```
 
 ## Views

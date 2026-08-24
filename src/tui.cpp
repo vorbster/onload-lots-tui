@@ -400,6 +400,7 @@ struct App {
       mid = std::to_string(d->stacks.size()) + " stack" +
             (d->stacks.size() == 1 ? "" : "s");
       if (paused) mid += "  PAUSED";
+      if (cfg.sudo) mid += "  sudo";
       if (!cfg.file.empty()) {
         mid += "  FILE";
       } else {
@@ -924,6 +925,7 @@ struct App {
         "onload lots TUI",
         "Launches  onload_stackdump lots  on an interval and graphs the",
         "per-stack dump: packet buffers, VI rings, counter rates, sockets.",
+        "With --sudo only that command runs as root; this TUI does not.",
         "",
         "Keys",
         "  q            quit",
@@ -1214,6 +1216,7 @@ struct App {
     }
 
     endwin();
+    wipe_secret(cfg.sudo_password);
     return 0;
   }
 };

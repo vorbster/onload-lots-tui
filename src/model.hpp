@@ -186,6 +186,9 @@ struct Config {
   int timeout_ms = 3000;
   bool once = false;
   bool self_test = false;
+  bool sudo = false;                // wrap onload_stackdump only
+  bool sudo_nopass = false;         // sudo -n is enough (NOPASSWD / ticket)
+  std::string sudo_password;        // fed to sudo -S; never on argv
 };
 
 enum class View { Overview, Detail, Stats, Raw, Help };

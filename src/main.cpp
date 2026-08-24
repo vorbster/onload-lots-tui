@@ -21,6 +21,7 @@ void usage(const char* argv0) {
       << "options:\n"
       << "  -n, --interval SEC   refresh interval (default 1.0)\n"
       << "  -c, --cmd PATH       onload_stackdump binary\n"
+      << "  -s, --sudo           run onload_stackdump via sudo (not the TUI)\n"
       << "  -f, --file PATH      parse a saved lots dump (no launch)\n"
       << "      --once           print a parsed snapshot and exit\n"
       << "      --self-test      parse testdata and check invariants\n"
@@ -96,6 +97,8 @@ int main(int argc, char** argv) {
       cfg.cmd = need(a.c_str());
     } else if (a == "-f" || a == "--file") {
       cfg.file = need(a.c_str());
+    } else if (a == "-s" || a == "--sudo") {
+      cfg.sudo = true;
     } else if (a == "--once") {
       cfg.once = true;
     } else if (a == "--self-test") {
@@ -119,6 +122,16 @@ int main(int argc, char** argv) {
     return self_test(path);
   }
 
+  if (cfg.sudo && !(cfg.once && !cfg.file.empty())) {
+    std::string err;
+    if (!lots::prepare_sudo(cfg, &err)) {
+      std::cerr << err << "\n";
+      lots::wipe_secret(cfg.sudo_password);
+      return 1;
+    }
+  }
+
+  int rc = 0;
   if (cfg.once) {
     auto cr = lots::collect_lots(cfg);
     auto dump = lots::parse_lots(cr.output);
@@ -126,15 +139,16 @@ int main(int argc, char** argv) {
     dump.collect_ms = cr.elapsed_ms;
     dump.error = cr.error;
     if (dump.error.empty() && dump.stacks.empty() && !cr.output.empty()) {
-      // stackdump printed a diagnostic
       std::string msg = cr.output;
       if (msg.find("No such stack") != std::string::npos ||
           msg.find("error") != std::string::npos)
         dump.error = msg.substr(0, msg.find('\n'));
     }
     lots::print_snapshot(dump);
-    return dump.stacks.empty() ? 1 : 0;
+    rc = dump.stacks.empty() ? 1 : 0;
+  } else {
+    rc = lots::run_tui(cfg);
   }
-
-  return lots::run_tui(cfg);
+  lots::wipe_secret(cfg.sudo_password);
+  return rc;
 }

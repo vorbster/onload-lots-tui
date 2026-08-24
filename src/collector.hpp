@@ -15,4 +15,11 @@ struct CollectResult {
 
 CollectResult collect_lots(const Config& cfg);
 
+// Prompt / validate sudo so only onload_stackdump runs as root.
+// Uses `sudo -n` when a password is not required; otherwise reads a
+// password from the terminal (echo off) and stores it on cfg for `sudo -S`.
+bool prepare_sudo(Config& cfg, std::string* err);
+
+void wipe_secret(std::string& s);
+
 }  // namespace lots
