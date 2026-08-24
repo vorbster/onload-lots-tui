@@ -1,0 +1,735 @@
+============================================================
+ci_netif_dump_to_logger: stack=2 name=mcast-udp-u1000
+  cplane_pid=933
+  namespace=net:[4026531833]
+  Onload ddfa9df4 2026-08-11 master  uid=1000 pid=845178 ns_flags=80
+  creation_time=2026-08-24 14:29:45 (delta=424secs)
+  lock=0 UNLOCKED  nics=3 primed=3 deferred=0 rx_ports=3 tx_ports=3
+  sock_bufs: max=8192 n_allocated=2048 free=2046
+  aux_bufs: free=0
+  aux_bufs[syn-recv state]: n=0 max=14336
+  aux_bufs[syn-recv bucket]: n=0 max=8192
+  aux_bufs[epoll3 state]: n=0 max=8192
+  aux_bufs[path mtu data]: n=0 max=8192
+  pkt_sets: pkt_size=2048 set_size=1024 max=32 alloc=2
+  pkt_set[0]: free=112
+  pkt_set[1]: free=878 current
+  pkt_bufs: max=32768 alloc=2048 free=990 async=0
+  pkt_bufs: rx=1058 rx_ring=992 rx_queued=2 pressure_pool=64
+  pkt_bufs: tx=0 tx_ring=0 tx_oflow=0
+  pkt_bufs: in_loopback=0 in_sock=0
+  pkt_bufs: rx_reserved=0
+  time: netif=39bd6c8 poll=39bd6c8 now=39bd6ee (diff=0.041sec)
+  active cache: hit=0 avail=0 cache=EMPTY pending=EMPTY
+  passive scalable cache: cache=EMPTY pending=EMPTY
+ci_netif_dump_vi: stack=2 intf=0 dev=sfc.onload.0 hw=1B2
+  vi=274 pd_owner=1 channel=2 tcpdump=off vi_flags=800000 oo_vi_flags=101
+  evq: cap=2047 current=8 is_32_evs=0 is_ev=0
+  evq: sync_major=ffffffff sync_minor=0 sync_min=0
+  evq: sync_synced=0 sync_flags=0
+  rxq: cap=511 lim=511 spc=15 level=496 total_desc=0
+  txq: cap=511 lim=511 spc=511 level=0 pkts=0 oflow_pkts=0
+  txq: pio_buf_size=4096 tot_pkts=0 bytes=0
+  txq: ts_nsec=40000000.0000
+  clk: 
+  last_rx_stamp: 0:0.0000
+  ctpio: max_frame_len=0 frame_len_check=0 ct_thresh=0
+ci_netif_dump_vi: stack=2 intf=1 dev=sfc.onload.1 hw=1B2
+  vi=274 pd_owner=1 channel=2 tcpdump=off vi_flags=800000 oo_vi_flags=101
+  evq: cap=2047 current=c70 is_32_evs=0 is_ev=0
+  evq: sync_major=ffffffff sync_minor=0 sync_min=0
+  evq: sync_synced=0 sync_flags=0
+  rxq: cap=511 lim=511 spc=15 level=496 total_desc=0
+  txq: cap=511 lim=511 spc=511 level=0 pkts=0 oflow_pkts=0
+  txq: pio_buf_size=4096 tot_pkts=397 bytes=0
+  txq: ts_nsec=40000000.0000
+  clk: 
+  last_rx_stamp: 0:0.0000
+  ctpio: max_frame_len=0 frame_len_check=0 ct_thresh=0
+ci_netif_dump_extra_to_logger: stack=2
+  in_poll=0 post_poll_list_empty=1 poll_did_wake=0
+  rx_defrag_head=-1 rx_defrag_tail=-1
+  tx_may_alloc=1 can=1 nonb_pool=0 is_spinner=0,0
+  hwport_to_intf_i=0,1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1 intf_i_to_hwport=0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+  uk_intf_ver=94e6b7eccf68029c8c29f301197d3e9a
+  deferred count 0/32
+  numa nodes: creation=0 load=0
+  numa node masks: packet alloc=1 sock alloc=1 interrupt=1
+pids: 846173,845178
+--------------------- sockets ------------------------------
+UDP 2:2046 lcl=0.0.0.0:41010 rmt=0.0.0.0:0 UDP
+  lock: 0 
+  rx_wake=00000000     tx_wake=0000018d     flags: OS_BACKED 
+  ul_poll: 0 spin cycles 0 usec
+  uid=1000 s_flags: REUSE FILTER REUSEPORT CONNECT_MUST_BIND PMTU_DO 
+  rcvbuf=212992 sndbuf=212992
+  rcvtimeo_ms=0 sndtimeo_ms=0 sigown=0 cmsg=
+  bindtodev=0(0,0x0:0) ttl=-1 UDP_WILD 
+  rx_errno=0 tx_errno=0 so_error=0 os_sock=0,TX
+  udpflags: FILT MCAST_LOOP IMP_BIND 
+  rcv: q_pkts=0 reap=0 tot_pkts=0
+  rcv: oflow_drop=0(0%) mem_drop=0 eagain=0 pktinfo=0 q_max_pkts=0
+  rcv: os=0(0%) os_slow=0 os_error=0
+  snd: q=0+0 ul=397 os=0(0%)
+  snd: LOCK cp=1(0%) pkt=396(99%) snd=0(0%) poll=0(0%) defer=0(0%)
+  snd: MCAST if=4 src=192.168.1.100 ttl=1
+  snd: TO n=397 match=396(99%) lookup=1+0(0%) Onloaded(Valid)
+  snd: TO if=4 mtu=1500 intf_i=1 vlan=0 encap=0 verinfo 218-2
+  snd: TO 192.168.1.100:41010 => 239.255.0.1:5000
+  snd: CON n=0 lookup=0 NoRoute(Old)
+  snd: CON if=0 mtu=0 intf_i=-1 vlan=0 encap=0 verinfo ffffffff-0
+  snd: eagain=0 spin=0 block=0
+  snd: poll_avoids_full=0 fragments=0 confirm=0
+  snd: os_slow=0 os_late=0 unconnect_late=0 nomac=0(0%)
+------------------------------------------------------------
+UDP 2:2047 lcl=239.255.0.1:5000 rmt=0.0.0.0:0 UDP
+  lock: 0 
+  rx_wake=0000031a(RQ) tx_wake=00000000(RQ) flags: OS_BACKED 
+  ul_poll: 0 spin cycles 0 usec
+  uid=1000 s_flags: REUSE FILTER REUSEPORT CONNECT_MUST_BIND PMTU_DO 
+  rcvbuf=212992 sndbuf=212992
+  rcvtimeo_ms=500 sndtimeo_ms=0 sigown=0 cmsg=
+  bindtodev=0(4,0x2:0) ttl=-1 UDP_WILD 
+  rx_errno=0 tx_errno=0 so_error=0 os_sock=0,TX
+  udpflags: FILT MCAST_LOOP LAST_RCV_ON BIND MC_B2D MC MC_FILT 
+  rcv: q_pkts=0 reap=2 tot_pkts=397
+  rcv: oflow_drop=0(0%) mem_drop=0 eagain=0 pktinfo=0 q_max_pkts=1
+  rcv: os=0(0%) os_slow=0 os_error=0
+  snd: q=0+0 ul=0 os=0(0%)
+  snd: LOCK cp=0(0%) pkt=0(0%) snd=0(0%) poll=0(0%) defer=0(0%)
+  snd: MCAST if=0 src=0.0.0.0 ttl=1
+  snd: TO n=0 match=0(0%) lookup=0+0(0%) NoRoute(Old)
+  snd: TO if=0 mtu=0 intf_i=-1 vlan=0 encap=0 verinfo ffffffff-0
+  snd: TO 0.0.0.0:5000 => 0.0.0.0:0
+  snd: CON n=0 lookup=0 NoRoute(Old)
+  snd: CON if=0 mtu=0 intf_i=-1 vlan=0 encap=0 verinfo ffffffff-0
+  snd: eagain=0 spin=0 block=0
+  snd: poll_avoids_full=0 fragments=0 confirm=0
+  snd: os_slow=0 os_late=0 unconnect_late=0 nomac=0(0%)
+------------------------------------------------------------
+-------------------- ci_netif_stats: 2 ---------------------
+k_polls: 4935
+u_polls: 782
+ioctl_evq_polls: 0
+rx_evs: 0
+tx_evs: 397
+periodic_polls: 4699
+periodic_evs: 1
+periodic_lock_contends: 0
+interrupts: 399
+interrupt_polls: 234
+interrupt_evs: 233
+interrupt_wakes: 0
+interrupt_primes: 0
+interrupt_no_events: 164
+interrupt_lock_contends: 1
+interrupt_budget_limited: 0
+deferred_polls: 1
+timeout_interrupts: 0
+timeout_interrupt_when_primed: 0
+timeout_interrupt_polls: 0
+timeout_interrupt_evs: 0
+timeout_interrupt_wakes: 0
+timeout_interrupt_no_events: 0
+timeout_interrupt_lock_contends: 0
+muxer_primes: 0
+pkt_wait_primes: 0
+sock_sleeps: 0
+sock_sleep_primes: 0
+sock_wakes_rx: 397
+sock_wakes_tx: 0
+sock_wakes_rx_os: 0
+sock_wakes_tx_os: 0
+sock_wakes_signal: 0
+pkt_huge_pages: 0
+pkt_nonb: 0
+pkt_nonb_steal: 0
+pkt_wakes: 0
+pkt_scramble0: 0
+pkt_scramble1: 0
+pkt_scramble2: 0
+pkt_wait_spin: 0
+unlock_slow: 5736
+unlock_slow_pkt_waiter: 0
+unlock_slow_socket_list: 0
+unlock_slow_need_prime: 6
+unlock_slow_prime_ul: 6
+unlock_slow_wake: 397
+unlock_slow_swf_update: 0
+unlock_slow_close: 0
+unlock_slow_xdp_change: 0
+unlock_slow_syscall: 397
+lock_wakes: 0
+stack_lock_buzz: 0
+deferred_work: 0
+sock_lock_sleeps: 0
+sock_lock_buzz: 0
+tcp_send_nonb_pool_empty: 0
+tcp_send_ni_lock_contends: 0
+tcp_send_fail_noroute: 0
+udp_send_ni_lock_contends: 0
+getsockopt_ni_lock_contends: 0
+setsockopt_ni_lock_contends: 0
+udp_send_mcast_loop: 397
+udp_send_mcast_loop_drop: 0
+active_opens: 0
+tcp_handover_socket: 0
+tcp_handover_bind: 0
+tcp_handover_listen: 0
+tcp_accept_os: 0
+tcp_handover_connect: 0
+tcp_handover_setsockopt: 0
+udp_handover_socket: 0
+udp_handover_bind: 0
+udp_handover_connect: 0
+udp_handover_setsockopt: 0
+udp_bind_no_filter: 0
+udp_connect_no_filter: 0
+timewait_reap: 0
+timewait_reap_filter: 0
+table_max_hops: 1
+table_mean_hops: 1
+table_n_entries: 2
+table_n_slots: 2
+tcp_rtos: 0
+tail_drop_probe_retrans: 0
+tail_drop_probe_sendq: 0
+tail_drop_probe_unnecessary: 0
+tail_drop_probe_success: 0
+rst_recv_acceptq: 0
+rst_recv_synrecv: 0
+rst_recv_synrecv_paws_rejected: 0
+rst_recv_after_fin: 0
+rst_recv_has_recvq: 0
+rst_recv_has_sendq: 0
+rst_recv_has_unack: 0
+rst_recv_unacceptable: 0
+rst_sent_unacceptable_ack: 0
+rst_sent_synrecv_bad_syn: 0
+rst_sent_synrecv_bad_ack: 0
+rst_sent_listen_got_ack: 0
+rst_sent_bad_options: 0
+rst_sent_bad_seq: 0
+rst_sent_no_match: 0
+no_match_pass_to_kernel_batches: 0
+no_match_pass_to_kernel_tcp: 0
+no_match_pass_to_kernel_udp: 0
+no_match_pass_to_kernel_ip_other: 0
+no_match_pass_to_kernel_non_ip: 0
+no_match_bad_intf_i: 0
+no_match_bad_netdev: 0
+no_match_oom: 0
+no_match_corrupted: 0
+no_match_dropped: 0
+no_match_in_active_wild: 0
+unacceptable_acks: 0
+tcp_cant_fin: 0
+tcp_cant_fin_resolved: 0
+tcp_cant_fin_dropped: 0
+synrecv_retransmits: 0
+synrecv_send_fails: 0
+synrecv_timeouts: 0
+synrecv_purge: 0
+syn_drop_busy: 0
+syn_drop_no_return_route: 0
+listen2synrecv: 0
+synrecv2established: 0
+ul_accepts: 0
+accept_eagain: 0
+aux_alloc_fails: 0
+aux_bucket_alloc_fails: 0
+accepts_deferred: 0
+acks_sent: 0
+wnd_updates_sent: 0
+rx_slow: 0
+rx_out_of_order: 0
+rx_rob_non_empty: 0
+retransmits: 0
+invalid_ack_limited: 0
+challenge_ack_sent: 0
+challenge_ack_out_of_pkts: 0
+tx_defer_pkt: 0
+tx_defer_pkt_fast: 0
+tx_defer_pkt_sent: 0
+tx_defer_pkt_drop_failed: 0
+tx_defer_pkt_drop_arp_failed: 0
+tx_defer_pkt_drop_timeout: 0
+tx_defer_pkt_drop_limited: 0
+tx_error_events: 0
+tx_error_reinit_attempts: 0
+tx_error_exhausted_reinit_attempts: 0
+tx_error_failed_reinit_requests: 0
+tx_error_reinit_dropped_packets: 0
+rx_discard_csum_bad: 0
+rx_discard_inner_csum_bad: 0
+rx_discard_mcast_mismatch: 0
+rx_discard_crc_bad: 0
+rx_discard_trunc: 0
+rx_discard_rights: 0
+rx_discard_ip_options_bad: 0
+rx_discard_len_err: 0
+rx_discard_other: 0
+rx_refill_recv: 0
+rx_future: 0
+rx_future_contend: 0
+rx_future_rollback: 0
+rx_future_rollback_pkt: 0
+rx_future_rollback_timeout: 0
+rx_future_rollback_event: 0
+reap_rx_limited: 0
+reap_buf_limited: 0
+pkts_reaped: 0
+refill_rx_limited: 0
+refill_buf_limited: 0
+defer_work_limited: 0
+defer_work_contended_unsafe: 0
+tx_dma_max: 0
+tx_dma_doorbells: 0
+bufset_alloc_fails: 0
+bufset_alloc_nospace: 0
+mss_limitations: 0
+memory_pressure_enter: 0
+memory_pressure_exit_poll: 0
+memory_pressure_exit_recv: 0
+memory_pressure_drops: 0
+udp_rx_no_match_drops: 0
+udp_free_with_tx_active: 0
+sw_filter_insert_table_full: 0
+pio_pkts: 397
+no_pio_err: 0
+ctpio_pkts: 0
+ctpio_dma_fallbacks: 0
+ctpio_fallback_error_txq: 0
+ctpio_no_space: 0
+tcp_sendpages: 0
+poll_no_pkt: 0
+sockcache_cached: 0
+sockcache_contention: 0
+passive_sockcache_stacklim: 0
+active_sockcache_stacklim: 0
+active_sockcache_non_ip4: 0
+active_attach_fd: 0
+active_attach_fd_reuse: 0
+active_attach_fd_fail: 0
+sockcache_socklim: 0
+sockcache_hit: 0
+sockcache_hit_reap: 0
+sockcache_miss_intmismatch: 0
+activecache_cached: 0
+activecache_stacklim: 0
+activecache_hit: 0
+activecache_hit_reap: 0
+sock_attach_fd_detach: 0
+sock_attach_fd_detach_fail_soft: 0
+sock_attach_fd_detach_fail_hard: 0
+sock_attach_fd_more: 0
+sock_attach_fd_more_fail: 0
+epoll_fd_uncache: 0
+accept_attach_fd_retry: 0
+tcp_rcvbuf_abused: 0
+tcp_rcvbuf_abused_rob_guilty: 0
+tcp_rcvbuf_abused_recv_coalesced: 0
+tcp_rcvbuf_abused_recv_guilty: 0
+tcp_rcvbuf_abused_rob_desperate: 0
+tcp_rcvbuf_abused_badly: 0
+tcp_listen_synack_retrans_no_buffer: 0
+proactive_packet_allocation: 0
+stack_locks_deferred: 0
+tcp_shared_local_ports_used: 0
+tcp_shared_local_ports_reused_tw: 0
+tcp_shared_local_ports_grow: 0
+tcp_shared_local_ports_grow_failed: 0
+tcp_shared_local_ports_exhausted: 0
+epoll_add_non_home: 0
+epoll_sb_state_alloc_failed: 0
+sock_attach_fd_alloc_fail: 0
+mac_filter_shares: 0
+tcp_shared_local_ports_skipped: 0
+tcp_shared_local_ports_skipped_in_use: 0
+tcp_syn_retrans_once: 0
+tcp_syn_retrans_twice: 0
+tcp_syn_retrans_thrice: 0
+tcp_syn_retrans: 0
+tcp_connect_timedout: 0
+tcp_connect_etimedout: 0
+tcp_connect_icmp: 0
+tcp_connect_ehostunreach: 0
+tcp_connect_enetunreach: 0
+tcp_connect_enetdown: 0
+tcp_connect_refused: 0
+tcp_connect_econnrefused: 0
+tcp_connect_eother: 0
+tcp_connect_eother_val: 0
+tcp_seq_table_hits: 0
+tcp_seq_table_insertions: 0
+tcp_seq_table_expiries: 0
+tcp_seq_table_purgations: 0
+tcp_seq_table_steps: 0
+tcp_seq_table_short_expiry: 0
+tcp_seq_table_avoided: 0
+tcp_urgent_ignore_rx: 0
+tcp_urgent_process_rx: 0
+ip_options: 0
+rx_sw_csum_pass: 0
+efct_rx_no_rx_pkts: 0
+efct_rx_no_pkts: 0
+superbuf_ioctl_posts: 0
+tcpdump_missed: 0
+lowest_free_pkts: 31710
+rx_xdp_pass: 0
+rx_xdp_drop: 0
+rx_xdp_tx: 0
+rx_xdp_redirect: 0
+rx_xdp_aborted: 0
+rx_xdp_unknown: 0
+rx_icmp: 0
+rx_icmp_dropped: 0
+rx_icmp_enomem: 0
+rx_icmp_handler_batches: 0
+rx_icmp_hooked: 0
+-------------------- more_stats: 2 -------------------------
+TCP_CLOSED: 0
+TCP_LISTEN: 0
+TCP_SYN_SENT: 0
+TCP_ESTABLISHED: 0
+TCP_CLOSE_WAIT: 0
+TCP_LAST_ACK: 0
+TCP_FIN_WAIT1: 0
+TCP_FIN_WAIT2: 0
+TCP_CLOSING: 0
+TCP_TIME_WAIT: 0
+TCP_STATE_FREE: 2046
+TCP_STATE_UDP: 2
+TCP_STATE_PIPE: 0
+TCP_STATE_AUXBUF: 0
+TCP_STATE_ACTIVE_WILD: 0
+BAD_STATE: 0
+sock_orphans: 0
+sock_wake_needed_rx: 1
+sock_wake_needed_tx: 1
+tcp_has_recvq: 0
+tcp_recvq_bytes: 0
+tcp_recvq_pkts: 0
+tcp_has_recv_reorder: 0
+tcp_recv_reorder_pkts: 0
+tcp_has_sendq: 0
+tcp_sendq_bytes: 0
+tcp_sendq_pkts: 0
+tcp_has_inflight: 0
+tcp_inflight_bytes: 0
+tcp_inflight_pkts: 0
+tcp_n_in_listenq: 0
+tcp_n_in_acceptq: 0
+udp_has_recvq: 0
+udp_recvq_pkts: 0
+udp_has_sendq: 0
+udp_sendq_bytes: 0
+udp_tot_recv_pkts_ul: 397
+udp_tot_recv_drops_ul: 0
+udp_tot_recv_pkts_os: 0
+udp_tot_send_pkts_ul: 397
+udp_tot_send_pkts_os: 0
+ef_vi_rx_ev_lost: 0
+ef_vi_rx_ev_bad_desc_i: 0
+ef_vi_rx_ev_bad_q_label: 0
+ef_vi_evq_gap: 0
+--------------------- ci_ip_stats: 2 -----------------------
+in_recvs: 0
+in_hdr_errs: 0
+in_discards: 0
+in_delivers: 0
+-------------------- ci_tcp_stats: 2 -----------------------
+tcp_active_opens: 0
+tcp_passive_opens: 0
+tcp_estab_resets: 0
+tcp_curr_estab: 0
+tcp_in_segs: 0
+tcp_out_segs: 0
+tcp_retran_segs: 0
+tcp_out_rsts: 0
+-------------------- ci_tcp_ext_stats: 2 -------------------
+syncookies_sent: 0
+syncookies_recv: 0
+syncookies_failed: 0
+embrionic_rsts: 0
+prune_called: 0
+rcv_pruned: 0
+ofo_pruned: 0
+out_of_window_icmps: 0
+lock_dropped_icmps: 0
+arp_filter: 0
+time_waited: 0
+time_wait_recycled: 0
+time_wait_killed: 0
+paws_passive_rejected: 0
+paws_active_rejected: 0
+paws_estab_rejected: 0
+tso_missing: 0
+delayed_ack: 0
+delayed_ack_locked: 0
+delayed_ack_lost: 0
+listen_overflows: 0
+listen_no_pkts: 0
+listen_drops: 0
+tcp_prequeued: 0
+tcp_direct_copy_from_backlog: 0
+tcp_direct_copy_from_prequeue: 0
+tcp_prequeue_dropped: 0
+tcp_hp_hits: 0
+tcp_hp_hits_to_user: 0
+tcp_pure_acks: 0
+tcp_hp_acks: 0
+tcp_reno_recovery: 0
+tcp_sack_recovery: 0
+tcp_sack_reneging: 0
+tcp_fack_reorder: 0
+tcp_sack_reorder: 0
+tcp_reno_reorder: 0
+tcp_ts_reorder: 0
+tcp_full_undo: 0
+tcp_partial_undo: 0
+tcp_loss_undo: 0
+tcp_sack_undo: 0
+tcp_loss: 0
+tcp_lost_retransmit: 0
+tcp_reno_failures: 0
+tcp_sack_failures: 0
+tcp_loss_failures: 0
+tcp_timeouts: 0
+tcp_reno_recovery_fail: 0
+tcp_sack_recovery_fail: 0
+tcp_fast_retrans: 0
+tcp_forward_retrans: 0
+tcp_slow_start_retrans: 0
+tcp_scheduler_failures: 0
+tcp_rcv_collapsed: 0
+tcp_dsack_old_sent: 0
+tcp_dsack_ofo_sent: 0
+tcp_dsack_recv: 0
+tcp_dsack_ofo_recv: 0
+tcp_abort_on_syn: 0
+tcp_abort_on_data: 0
+tcp_abort_on_close: 0
+tcp_abort_on_memory: 0
+tcp_abort_on_timeout: 0
+tcp_abort_on_linger: 0
+tcp_abort_on_delegated_send: 0
+tcp_abort_failed: 0
+tcp_memory_pressures: 0
+-------------------- ci_udp_stats: 2 -----------------------
+udp_in_dgrams: 0
+udp_no_ports: 0
+udp_in_errs: 0
+udp_out_dgrams: 397
+--------------------- config opts --------------------------
+                        NDEBUG: 1
+                    EF_URG_RFC: 0
+               EF_TCP_URG_MODE: 1
+                    EF_TX_PUSH: 1
+             EF_POLL_ON_DEMAND: 1
+                 EF_INT_DRIVEN: 1
+             EF_POLL_IN_KERNEL: 0
+                   EF_XDP_MODE: 0
+                EF_INT_REPRIME: 0
+                 EF_MCAST_RECV: 1
+       EF_FORCE_SEND_MULTICAST: 1
+         EF_MULTICAST_LOOP_OFF: 1
+                 EF_MCAST_SEND: 1 (default: 0)
+         EF_MCAST_RECV_HW_LOOP: 1
+        EF_TCP_LISTEN_HANDOVER: 0
+       EF_TCP_CONNECT_HANDOVER: 0
+       EF_UDP_CONNECT_HANDOVER: 1
+          EF_FORCE_TCP_NODELAY: 0
+          EF_UDP_SEND_UNLOCKED: 1
+              EF_UNCONFINE_SYN: 1
+      EF_BINDTODEVICE_HANDOVER: 0
+    EF_MCAST_JOIN_BINDTODEVICE: 1 (default: 0)
+              EF_TCP_RX_CHECKS: 0
+                  EF_USE_DSACK: 1
+     EF_TIMESTAMPING_REPORTING: 0
+            EF_RX_TIMESTAMPING: 0
+   EF_RX_TIMESTAMPING_ORDERING: 0
+EF_RX_TIMESTAMPING_TRAILER_FORMAT: 0
+            EF_TX_TIMESTAMPING: 0
+             EF_TCP_TSOPT_MODE: 2
+             EF_CLUSTER_IGNORE: 1 (default: 0)
+               EF_VALIDATE_ENV: 1
+            EF_TAIL_DROP_PROBE: 1
+       EF_TCP_RST_DELAYED_CONN: 0
+            EF_TCP_SNDBUF_MODE: 1
+     EF_TCP_COMBINE_SENDS_MODE: 0
+   EF_TCP_SOCKBUF_MAX_FRACTION: 1
+             EF_TCP_SYNCOOKIES: 0
+EF_TCP_SEND_NONBLOCK_NO_PACKETS_MODE: 0
+          EF_TCP_RCVBUF_STRICT: 0
+EF_UDP_SEND_NONBLOCK_NO_PACKETS_MODE: 0
+            EF_TCP_RCVBUF_MODE: 0
+       EF_HIGH_THROUGHPUT_MODE: 0
+EF_TCP_TIME_WAIT_ASSASSINATION: 1
+                   EF_TPH_MODE: 0
+        EF_MCAST_JOIN_HANDOVER: 0
+         EF_PACKET_BUFFER_MODE: 0
+        EF_TCP_SERVER_LOOPBACK: 0
+        EF_TCP_CLIENT_LOOPBACK: 0
+             EF_USE_HUGE_PAGES: 1
+        EF_COMPOUND_PAGES_MODE: 0
+                        EF_PIO: 1
+                      EF_CTPIO: 1
+                 EF_CTPIO_MODE: 1
+               EF_TCP_SYN_OPTS: 7
+      EF_TCP_ADV_WIN_SCALE_MAX: 14
+             EF_TCP_TCONST_MSL: 25
+            EF_TCP_FIN_TIMEOUT: 60
+           EF_TCP_RX_LOG_FLAGS: 0
+       EF_RETRANSMIT_THRESHOLD: 15
+EF_RETRANSMIT_THRESHOLD_ORPHAN: 8
+   EF_RETRANSMIT_THRESHOLD_SYN: 6 (default: 4)
+EF_RETRANSMIT_THRESHOLD_SYNACK: 5
+                 EF_SHARE_WITH: 0
+                   EF_RXQ_SIZE: -1
+                   EF_TXQ_SIZE: -1
+           EF_SEND_POLL_THRESH: 64
+          EF_SEND_POLL_MAX_EVS: 96
+     EF_UDP_SEND_UNLOCK_THRESH: 1500
+      EF_UDP_PORT_HANDOVER_MIN: 2
+      EF_UDP_PORT_HANDOVER_MAX: 1
+     EF_UDP_PORT_HANDOVER2_MIN: 2
+     EF_UDP_PORT_HANDOVER2_MAX: 1
+     EF_UDP_PORT_HANDOVER3_MIN: 2
+     EF_UDP_PORT_HANDOVER3_MAX: 1
+              EF_DELACK_THRESH: 1
+         EF_DYNAMIC_ACK_THRESH: 16
+      EF_INVALID_ACK_RATELIMIT: 500
+           EF_SOCKET_CACHE_MAX: 0
+       EF_PER_SOCKET_CACHE_MAX: 0 (default: -1)
+        EF_ACCEPTQ_MIN_BACKLOG: 1
+        EF_ACCEPTQ_MAX_BACKLOG: 4096
+       EF_NONAGLE_INFLIGHT_MAX: 50
+           EF_DEFER_WORK_LIMIT: 32
+                   EF_IRQ_CORE: -1
+                EF_IRQ_CHANNEL: -1
+                  EF_RXQ_LIMIT: 65535
+             EF_SHARED_RXQ_NUM: -1
+               EF_EVS_PER_POLL: 64
+                  EF_SPIN_USEC: 0
+                  EF_BUZZ_USEC: 0
+                EF_HELPER_USEC: 0 (default: 500)
+          EF_HELPER_PRIME_USEC: 250
+                EF_MAX_PACKETS: 32768
+             EF_MAX_RX_PACKETS: 24576
+             EF_MAX_TX_PACKETS: 24576
+                    EF_RXQ_MIN: 256
+           EF_MIN_FREE_PACKETS: 100
+           EF_PREFAULT_PACKETS: 1
+           EF_PREALLOC_PACKETS: 0
+              EF_MAX_ENDPOINTS: 8192
+    EF_ENDPOINT_PACKET_RESERVE: 0
+              EF_DEFER_ARP_MAX: 128
+          EF_DEFER_ARP_TIMEOUT: 60
+EF_TCP_SNDBUF_ESTABLISHED_DEFAULT: 131072
+EF_TCP_RCVBUF_ESTABLISHED_DEFAULT: 131072
+                 EF_TCP_SNDBUF: 0
+                 EF_TCP_RCVBUF: 0
+                 EF_UDP_SNDBUF: 0
+                 EF_UDP_RCVBUF: 0
+            EF_TCP_BACKLOG_MAX: 4096 (default: 256)
+            EF_TCP_SYNRECV_MAX: 14336 (default: 1024)
+           EF_TCP_INITIAL_CWND: 0
+          EF_TCP_LOSS_MIN_CWND: 0
+               EF_TCP_MIN_CWND: 0
+         EF_TCP_FASTSTART_INIT: 65536
+         EF_TCP_FASTSTART_IDLE: 65536
+         EF_TCP_FASTSTART_LOSS: 65536
+       EF_TCP_EARLY_RETRANSMIT: 1
+            EF_RFC_RTO_INITIAL: 1000
+                EF_RFC_RTO_MIN: 200
+                EF_RFC_RTO_MAX: 120000
+             EF_KEEPALIVE_TIME: 120000 (default: 7200000)
+            EF_KEEPALIVE_INTVL: 75000
+           EF_KEEPALIVE_PROBES: 9
+           EF_TCP_RST_COOLDOWN: 0
+        EF_BURST_CONTROL_LIMIT: 0
+      EF_CONG_AVOID_SCALE_BACK: 0
+ EF_FREE_PACKETS_LOW_WATERMARK: 256 (default: 0)
+              EF_PIO_THRESHOLD: 1514
+        EF_CTPIO_MAX_FRAME_LEN: 500 (default: 0)
+            EF_CTPIO_CT_THRESH: 64
+        EF_CTPIO_SWITCH_BYPASS: 0
+          EF_TX_PUSH_THRESHOLD: 100
+                        EF_LOG: 27
+     EF_TCP_SHARED_LOCAL_PORTS: 0
+EF_TCP_SHARED_LOCAL_PORTS_REUSE_FAST: 0
+ EF_TCP_SHARED_LOCAL_PORTS_MAX: 100
+EF_TCP_SHARED_LOCAL_PORTS_NO_FALLBACK: 0
+EF_TCP_SHARED_LOCAL_PORTS_PER_IP: 0
+EF_TCP_SHARED_LOCAL_PORTS_PER_IP_MAX: 0
+EF_TCP_SHARED_LOCAL_PORTS_STEP: 1
+           EF_SCALABLE_FILTERS: ""
+EF_SCALABLE_FILTERS_IFINDEX_ACTIVE: 0
+EF_SCALABLE_FILTERS_IFINDEX_PASSIVE: 0
+      EF_SCALABLE_FILTERS_MODE: 0 (default: -1)
+         EF_PERIODIC_TIMER_CPU: -1
+    EF_SCALABLE_FILTERS_ENABLE: 0
+       EF_SCALABLE_LISTEN_MODE: 0
+EF_SCALABLE_ACTIVE_WILDS_NEED_FILTER: 1 (default: 0)
+        EF_INTERFACE_WHITELIST: ""
+        EF_INTERFACE_BLACKLIST: ""
+                EF_TX_DATAPATH: 2
+                EF_RX_DATAPATH: 2
+  EF_KERNEL_PACKETS_BATCH_SIZE: 1
+  EF_KERNEL_PACKETS_TIMER_USEC: 500
+               EF_TCP_ISN_MODE: 1
+    EF_TCP_ISN_INCLUDE_PASSIVE: 0
+               EF_TCP_ISN_2MSL: 240
+             EF_TCP_ISN_OFFSET: 65537
+         EF_TCP_ISN_CACHE_SIZE: 0
+            EF_AF_XDP_ZEROCOPY: 0
+                  EF_ICMP_PKTS: 64
+                      EF_NO_HW: 0
+         EF_DUMP_STACK_ON_EXIT: 0
+           EF_SHRUB_CONTROLLER: -1
+         EF_SHRUB_BUFFER_COUNT: 32
+              EF_SHRUB_UNICAST: 0
+                EF_SHRUB_DEBUG: 0
+       EF_SHRUB_USE_INTERRUPTS: 1
+     EF_SHRUB_AUTO_CLOSE_DELAY: 15000
+   EF_SHRUB_MAX_CLIENT_BUFFERS: 2
+   EF_ENABLE_TX_ERROR_RECOVERY: 1
+           EF_ONLOAD_IRQ_CORES: ""
+--------------------- stack time ---------------------------
+          sched_ticks: 39bd6c8
+ci_ip_time_real_ticks: 39bd6c8
+                  frc: e6f5b201d9e8
+  ci_ip_time_frc2tick: 22
+    ci_ip_time_frc2us: 12
+   ci_ip_time_frc2isn: 10
+   ci_ip_time_tick2ms: 1.081467
+   ci_ip_time_ms2tick: 0.924670 (ecb72c00)
+                  khz: 3878347
+time constants for this CPU
+  rto_initial: 924ticks (1000ms)
+  rto_min: 185ticks (200ms)
+  rto_max: 110960ticks (120000ms)
+  delack: 46ticks (50ms)
+  idle: 46ticks (50ms)
+  keepalive_time: 110960ticks (120000ms)
+  keepalive_intvl: 69350ticks (75000ms)
+  keepalive_probes: 9
+  zwin_max: 110960ticks (120000ms)
+  paws_idle: 1917395672ticks (2073600000ms)
+  PMTU slow discover: 527061ticks (570000ms)
+  PMTU fast discover: 110960ticks (120000ms)
+  PMTU recover: 27740ticks (30000ms)
+  Time between ACKs sent as a response to invalid incoming TCP packets: 463ticks (500ms)
+
+  Instrumentation: 1ticks (0ms)
+--------------------- process env --------------------------
+--------------------------------------------
+PID: 846173 Thread: 846173 Cpus_allowed: fffff voluntary_ctxt_switches: 411 nonvoluntary_ctxt_switches: 1 priority: 0 realtime: 0
+cmdline: ./mcast-server -i enp132s0f1  
+env: LD_PRELOAD=libonload.so
+--------------------------------------------
+PID: 845178 Thread: 845178 Cpus_allowed: fffff voluntary_ctxt_switches: 883 nonvoluntary_ctxt_switches: 1 priority: 0 realtime: 0
+cmdline: ./mcast-client -i enp132s0f1  
+env: LD_PRELOAD=libonload.so
+--------------------------------------------

@@ -1,0 +1,1270 @@
+#include "tui.hpp"
+
+#include "collector.hpp"
+#include "parser.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <csignal>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <langinfo.h>
+#include <locale.h>
+#include <ncurses.h>
+#include <sstream>
+#include <unistd.h>
+
+namespace lots {
+namespace {
+
+volatile std::sig_atomic_t g_stop = 0;
+
+void on_signal(int) { g_stop = 1; }
+
+enum Color {
+  C_TITLE = 1,
+  C_OK,
+  C_WARN,
+  C_ERR,
+  C_DIM,
+  C_HL,
+  C_RX,
+  C_TX,
+  C_PKT,
+  C_EMPTY,
+  C_SPARK,
+  C_UDP,
+  C_TCP,
+  C_FOOT,
+  C_HEAD,
+  C_BOX,
+  C_ACCENT,
+};
+
+const char* kFeatured[] = {
+    "rx_evs",         "tx_evs",        "udp_in_dgrams", "udp_out_dgrams",
+    "tcp_in_segs",    "tcp_out_segs",  "pio_pkts",      "ctpio_pkts",
+    "k_polls",        "u_polls",       "interrupts",    "periodic_polls",
+    "sock_wakes_rx",  "sock_wakes_tx", "retransmits",   "unlock_slow",
+};
+
+bool g_utf8 = true;
+int g_xoff = 0;
+int g_content_w = 0;
+
+const char* blk_full() { return g_utf8 ? "█" : "#"; }
+const char* blk_empty() { return g_utf8 ? "░" : "-"; }
+const char* spark_glyphs[] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
+const char* eighths[] = {"", "▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"};
+
+int clampi(int v, int lo, int hi) {
+  return std::max(lo, std::min(hi, v));
+}
+
+int bar_color(double frac, bool problem = false) {
+  if (problem) return C_ERR;
+  if (frac >= 0.90) return C_ERR;
+  if (frac >= 0.70) return C_WARN;
+  return C_OK;
+}
+
+size_t utf8_next(const std::string& s, size_t i) {
+  if (i >= s.size()) return s.size();
+  unsigned char c = static_cast<unsigned char>(s[i]);
+  if ((c & 0x80) == 0) return i + 1;
+  if ((c & 0xE0) == 0xC0) return std::min(s.size(), i + 2);
+  if ((c & 0xF0) == 0xE0) return std::min(s.size(), i + 3);
+  if ((c & 0xF8) == 0xF0) return std::min(s.size(), i + 4);
+  return i + 1;
+}
+
+int display_cols(const std::string& s) {
+  int n = 0;
+  for (size_t i = 0; i < s.size(); i = utf8_next(s, i)) ++n;
+  return n;
+}
+
+size_t skip_cols(const std::string& s, int n) {
+  size_t i = 0;
+  while (n > 0 && i < s.size()) {
+    i = utf8_next(s, i);
+    --n;
+  }
+  return i;
+}
+
+void note_width(int x) {
+  if (x > g_content_w) g_content_w = x;
+}
+
+void put(int y, int x, const std::string& s, int color = 0, int attr = 0) {
+  int rows, cols;
+  getmaxyx(stdscr, rows, cols);
+  note_width(x + display_cols(s));
+  x -= g_xoff;
+  if (y < 0 || y >= rows || cols <= 0 || x >= cols) return;
+  const char* p = s.c_str();
+  int n = static_cast<int>(s.size());
+  if (x < 0) {
+    size_t off = skip_cols(s, -x);
+    if (off >= s.size()) return;
+    p = s.c_str() + off;
+    n = static_cast<int>(s.size() - off);
+    x = 0;
+  }
+  if (color) attron(COLOR_PAIR(color));
+  if (attr) attron(attr);
+  mvaddnstr(y, x, p, std::min(n, cols - x));
+  if (attr) attroff(attr);
+  if (color) attroff(COLOR_PAIR(color));
+}
+
+void hline_row(int y, int x, int n, int color = C_BOX) {
+  int rows, cols;
+  getmaxyx(stdscr, rows, cols);
+  if (y < 0 || y >= rows) return;
+  n = std::min(n, cols - x);
+  if (n <= 0) return;
+  if (color) attron(COLOR_PAIR(color));
+  mvhline(y, x, ACS_HLINE, n);
+  if (color) attroff(COLOR_PAIR(color));
+}
+
+void draw_bar(int y, int x, int width, double frac, int fill_color) {
+  if (width <= 0) return;
+  note_width(x + width);
+  frac = std::max(0.0, std::min(1.0, frac));
+  double cells = frac * width;
+  int full = static_cast<int>(cells);
+  int rem = static_cast<int>(std::round((cells - full) * 8.0));
+  if (rem == 8) {
+    full++;
+    rem = 0;
+  }
+  full = clampi(full, 0, width);
+
+  attron(COLOR_PAIR(fill_color));
+  int cx = x;
+  for (int i = 0; i < full; ++i) {
+    put(y, cx++, blk_full(), fill_color);
+  }
+  attroff(COLOR_PAIR(fill_color));
+  if (full < width && rem > 0 && g_utf8) {
+    put(y, cx++, eighths[rem], fill_color);
+    full++;  // consumed one column
+  }
+  attron(COLOR_PAIR(C_EMPTY));
+  for (int i = cx; i < x + width; ++i) {
+    put(y, i, blk_empty(), C_EMPTY);
+  }
+  attroff(COLOR_PAIR(C_EMPTY));
+}
+
+std::string sparkline(const std::vector<double>& v, int width) {
+  if (width <= 0) return {};
+  std::string out;
+  if (v.empty()) {
+    for (int i = 0; i < width; ++i) out += g_utf8 ? " " : " ";
+    return out;
+  }
+  int n = static_cast<int>(v.size());
+  int start = n > width ? n - width : 0;
+  double mx = 0;
+  for (int i = start; i < n; ++i) mx = std::max(mx, v[static_cast<size_t>(i)]);
+  int pad = width - (n - start);
+  for (int i = 0; i < pad; ++i) out += " ";
+  for (int i = start; i < n; ++i) {
+    double x = v[static_cast<size_t>(i)];
+    if (!g_utf8) {
+      out += (mx <= 0 || x <= 0) ? " " : (x / mx >= 0.5 ? "#" : ".");
+      continue;
+    }
+    if (mx <= 0 || x <= 0) {
+      out += " ";
+      continue;
+    }
+    int idx = static_cast<int>(std::round((x / mx) * 7.0));
+    idx = clampi(idx, 0, 7);
+    out += spark_glyphs[idx];
+  }
+  return out;
+}
+
+std::string opt_flag(const StackSnapshot& s, const std::string& name,
+                     const std::string& tag) {
+  auto it = s.opts.find(name);
+  if (it == s.opts.end()) return {};
+  if (it->second == "0" || it->second == "\"\"") return {};
+  return tag;
+}
+
+struct App {
+  Config cfg;
+  History hist;
+  View view = View::Detail;
+  View prev_view = View::Detail;
+  int stack_idx = 0;
+  int scroll = 0;
+  int max_scroll = 0;
+  int col_scroll = 0;
+  int max_hscroll = 0;
+  int page_rows = 10;
+  bool paused = false;
+  bool hide_zero = true;
+  int sort_mode = 0;  // 0 rate, 1 name, 2 value
+  bool prompting = false;
+  std::string prompt_path;
+  int prompt_cur = 0;
+  std::string last_error;
+
+  const DumpSnapshot* latest() const { return hist.latest(); }
+
+  const StackSnapshot* current_stack() const {
+    const auto* d = latest();
+    if (!d || d->stacks.empty()) return nullptr;
+    int i = clampi(stack_idx, 0, static_cast<int>(d->stacks.size()) - 1);
+    return &d->stacks[static_cast<size_t>(i)];
+  }
+
+  void refresh_now() {
+    auto cr = collect_lots(cfg);
+    DumpSnapshot snap = parse_lots(cr.output);
+    snap.t = std::chrono::steady_clock::now();
+    snap.status = cr.status;
+    snap.collect_ms = cr.elapsed_ms;
+    snap.error = cr.error;
+    if (snap.error.empty() && cr.status != 0 && snap.stacks.empty()) {
+      std::string msg = cr.output;
+      if (msg.size() > 200) msg.resize(200);
+      snap.error = msg.empty() ? ("onload_stackdump exit " +
+                                  std::to_string(cr.status))
+                               : trim_one_line(msg);
+    }
+    bool failed = !snap.error.empty() && snap.stacks.empty();
+    if (failed && hist.latest() && !hist.latest()->stacks.empty()) {
+      last_error = snap.error;
+      return;
+    }
+    last_error = snap.error;
+    hist.push(std::move(snap));
+    const auto* d = latest();
+    if (d && !d->stacks.empty()) {
+      stack_idx = clampi(stack_idx, 0, static_cast<int>(d->stacks.size()) - 1);
+      if (d->stacks.size() > 1 && view == View::Detail && hist.samples.size() == 1)
+        view = View::Overview;
+    }
+  }
+
+  static std::string trim_one_line(std::string s) {
+    for (char& c : s)
+      if (c == '\n' || c == '\r') c = ' ';
+    return s;
+  }
+
+  static std::string trim_ws(std::string s) {
+    size_t a = 0;
+    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+    size_t b = s.size();
+    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+    return s.substr(a, b - a);
+  }
+
+  static std::string expand_path(std::string path) {
+    if (path.empty() || path[0] != '~') return path;
+    if (path.size() > 1 && path[1] != '/') return path;
+    const char* home = std::getenv("HOME");
+    if (!home) return path;
+    return std::string(home) + path.substr(1);
+  }
+
+  void begin_load_prompt() {
+    prompting = true;
+    prompt_path = cfg.file;
+    prompt_cur = static_cast<int>(prompt_path.size());
+  }
+
+  void apply_lots_source(std::string path) {
+    path = expand_path(trim_ws(std::move(path)));
+    std::string prev = cfg.file;
+    cfg.file = path;
+    auto cr = collect_lots(cfg);
+    DumpSnapshot snap = parse_lots(cr.output);
+    snap.t = std::chrono::steady_clock::now();
+    snap.status = cr.status;
+    snap.collect_ms = cr.elapsed_ms;
+    snap.error = cr.error;
+    if (snap.error.empty() && cr.status != 0 && snap.stacks.empty()) {
+      std::string msg = cr.output;
+      if (msg.size() > 200) msg.resize(200);
+      snap.error = msg.empty() ? ("onload_stackdump exit " +
+                                  std::to_string(cr.status))
+                               : trim_one_line(msg);
+    }
+    if (snap.stacks.empty() && !path.empty()) {
+      cfg.file = prev;
+      last_error = snap.error.empty() ? ("cannot load " + path) : snap.error;
+      return;
+    }
+    last_error = snap.error;
+    hist.samples.clear();
+    hist.push(std::move(snap));
+    scroll = 0;
+    col_scroll = 0;
+    stack_idx = 0;
+    const auto* d = latest();
+    if (d && d->stacks.size() > 1)
+      view = View::Overview;
+    else if (view == View::Help)
+      view = View::Detail;
+  }
+
+  void init_colors() {
+    if (!has_colors()) return;
+    start_color();
+    use_default_colors();
+    init_pair(C_TITLE, COLOR_CYAN, -1);
+    init_pair(C_OK, COLOR_GREEN, -1);
+    init_pair(C_WARN, COLOR_YELLOW, -1);
+    init_pair(C_ERR, COLOR_RED, -1);
+    init_pair(C_DIM, COLOR_WHITE, -1);
+    init_pair(C_HL, COLOR_BLACK, COLOR_CYAN);
+    init_pair(C_RX, COLOR_GREEN, -1);
+    init_pair(C_TX, COLOR_MAGENTA, -1);
+    init_pair(C_PKT, COLOR_BLUE, -1);
+    init_pair(C_EMPTY, COLOR_WHITE, -1);
+    init_pair(C_SPARK, COLOR_CYAN, -1);
+    init_pair(C_UDP, COLOR_YELLOW, -1);
+    init_pair(C_TCP, COLOR_GREEN, -1);
+    init_pair(C_FOOT, COLOR_BLACK, COLOR_CYAN);
+    init_pair(C_HEAD, COLOR_WHITE, -1);
+    init_pair(C_BOX, COLOR_CYAN, -1);
+    init_pair(C_ACCENT, COLOR_WHITE, -1);
+  }
+
+  void draw() {
+    int rows, cols;
+    getmaxyx(stdscr, rows, cols);
+    erase();
+    g_xoff = 0;
+    g_content_w = 0;
+    draw_header(cols);
+    int header_h = 3;
+    int footer_h = 1;
+    int body_top = header_h;
+    int body_bot = rows - footer_h;
+    page_rows = std::max(1, body_bot - body_top);
+    int vy = 0;
+
+    auto emit = [&](auto fn) {
+      int y = body_top + vy - scroll;
+      if (y >= body_top && y < body_bot) fn(y);
+      vy++;
+    };
+
+    g_content_w = 0;
+    g_xoff = col_scroll;
+    if (view == View::Help) {
+      draw_help(emit, cols);
+    } else if (view == View::Raw) {
+      draw_raw(emit);
+    } else if (view == View::Overview) {
+      draw_overview(emit, cols);
+    } else if (view == View::Stats) {
+      draw_stats(emit, cols);
+    } else {
+      draw_detail(emit, cols);
+    }
+    g_xoff = 0;
+
+    max_scroll = std::max(0, vy - (body_bot - body_top));
+    scroll = clampi(scroll, 0, max_scroll);
+    max_hscroll = std::max(0, g_content_w - cols);
+    col_scroll = clampi(col_scroll, 0, max_hscroll);
+    draw_footer(rows, cols);
+    wnoutrefresh(stdscr);
+    doupdate();
+  }
+
+  void draw_header(int cols) {
+    const auto* d = latest();
+    std::string left = " onload lots ";
+    put(0, 0, std::string(static_cast<size_t>(cols), ' '), C_HL);
+    attron(COLOR_PAIR(C_HL) | A_BOLD);
+    mvaddnstr(0, 0, left.c_str(), cols);
+    attroff(COLOR_PAIR(C_HL) | A_BOLD);
+
+    std::string mid;
+    if (d) {
+      mid = std::to_string(d->stacks.size()) + " stack" +
+            (d->stacks.size() == 1 ? "" : "s");
+      if (paused) mid += "  PAUSED";
+      if (!cfg.file.empty()) {
+        mid += "  FILE";
+      } else {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "  %.0f ms", d->collect_ms);
+        mid += buf;
+      }
+    }
+    attron(COLOR_PAIR(C_HL));
+    int mx = std::max(0, (cols - static_cast<int>(mid.size())) / 2);
+    mvaddnstr(0, mx, mid.c_str(), cols - mx);
+    attroff(COLOR_PAIR(C_HL));
+
+    std::string right;
+    if (!cfg.file.empty()) {
+      right = cfg.file;
+      if (static_cast<int>(right.size()) > 36)
+        right = "..." + right.substr(right.size() - 33);
+      right += ' ';
+    } else {
+      char buf[64];
+      std::snprintf(buf, sizeof(buf), "every %.1fs ", cfg.interval_sec);
+      right = buf;
+    }
+    int rx = cols - static_cast<int>(right.size());
+    if (rx > 0) {
+      attron(COLOR_PAIR(C_HL));
+      mvaddstr(0, rx, right.c_str());
+      attroff(COLOR_PAIR(C_HL));
+    }
+
+    // stack tabs
+    int x = 1;
+    if (d && !d->stacks.empty()) {
+      for (size_t i = 0; i < d->stacks.size(); ++i) {
+        const auto& s = d->stacks[i];
+        std::string lab = " " + std::to_string(s.id);
+        if (!s.name.empty()) lab += " " + s.name;
+        lab += " ";
+        int col = (static_cast<int>(i) == stack_idx) ? C_HL : C_DIM;
+        int attr = (static_cast<int>(i) == stack_idx) ? A_BOLD : 0;
+        if (x + static_cast<int>(lab.size()) >= cols - 1) break;
+        put(1, x, lab, col, attr);
+        x += static_cast<int>(lab.size()) + 1;
+      }
+    } else {
+      put(1, 1, "no stacks", C_WARN);
+    }
+    hline_row(2, 0, cols, C_BOX);
+  }
+
+  void draw_footer(int rows, int cols) {
+    if (prompting) {
+      const char* label = " lots file (empty=live): ";
+      std::string fill(static_cast<size_t>(std::max(cols, 0)), ' ');
+      attron(COLOR_PAIR(C_FOOT));
+      mvaddnstr(rows - 1, 0, fill.c_str(), cols);
+      std::string shown = std::string(label) + prompt_path;
+      mvaddnstr(rows - 1, 0, shown.c_str(), cols);
+      int cx = static_cast<int>(std::strlen(label)) + prompt_cur;
+      if (cx >= cols) cx = cols - 1;
+      if (cx < 0) cx = 0;
+      curs_set(1);
+      move(rows - 1, cx);
+      attroff(COLOR_PAIR(C_FOOT));
+      return;
+    }
+    curs_set(0);
+    std::string help =
+        " q quit  f load  hjkl scroll  ^U/^D page  tab stack  "
+        "o/g/s/d views  ? help";
+    if (view == View::Help)
+      help = " hjkl/^U^D scroll   ?/Esc close help   q quit ";
+    attron(COLOR_PAIR(C_FOOT));
+    mvaddnstr(rows - 1, 0,
+              std::string(static_cast<size_t>(std::max(cols, 0)), ' ').c_str(),
+              cols);
+    mvaddnstr(rows - 1, 0, help.c_str(), cols);
+    attroff(COLOR_PAIR(C_FOOT));
+    if (!last_error.empty()) {
+      put(rows - 1, std::max(0, cols - static_cast<int>(last_error.size()) - 1),
+          last_error, C_ERR);
+    }
+  }
+
+  template <typename Emit>
+  void draw_overview(Emit emit, int cols) {
+    const auto* d = latest();
+    if (!d || d->stacks.empty()) {
+      emit([&](int y) { put(y, 2, "waiting for Onload stacks...", C_DIM); });
+      emit([&](int y) {
+        put(y, 2, "start an accelerated process:  onload ./app", C_DIM);
+      });
+      if (d && !d->error.empty()) {
+        emit([&](int y) { put(y, 2, d->error, C_ERR); });
+      }
+      return;
+    }
+
+    emit([&](int y) {
+      put(y, 1, "stacks  (enter / g for gauges, s for all counters)", C_DIM);
+    });
+    emit([&](int y) { (void)y; });
+
+    double max_rx = 0, max_tx = 0;
+    for (const auto& s : d->stacks) {
+      max_rx = std::max(max_rx, hist.rate(s.id, "rx_evs"));
+      max_tx = std::max(max_tx, hist.rate(s.id, "tx_evs"));
+      max_rx = std::max(max_rx, hist.rate(s.id, "udp_in_dgrams"));
+      max_tx = std::max(max_tx, hist.rate(s.id, "udp_out_dgrams"));
+    }
+    double max_both = std::max(1e-6, std::max(max_rx, max_tx));
+
+    for (size_t i = 0; i < d->stacks.size(); ++i) {
+      const auto& s = d->stacks[i];
+      bool sel = static_cast<int>(i) == stack_idx;
+      double pu = pkt_util(s.pkt);
+      double rxr = std::max(hist.rate(s.id, "rx_evs"),
+                            hist.rate(s.id, "udp_in_dgrams"));
+      double txr = std::max(hist.rate(s.id, "tx_evs"),
+                            hist.rate(s.id, "udp_out_dgrams"));
+      uint64_t drops = 0;
+      for (const auto& kv : s.stats)
+        if (is_problem_stat(kv.first)) drops += kv.second;
+
+      emit([&](int y) {
+        put(y, 0, sel ? ">" : " ", sel ? C_HL : C_DIM);
+        char title[256];
+        std::snprintf(title, sizeof(title),
+                      " #%d  %s  %s  socks %zu  pids %s  age %ds", s.id,
+                      s.name.empty() ? "-" : s.name.c_str(),
+                      s.lock_state.empty() ? "?" : s.lock_state.c_str(),
+                      s.sockets.size(), join_pids(s.pids).c_str(), s.age_secs);
+        put(y, 2, title, sel ? C_TITLE : C_HEAD, A_BOLD);
+      });
+
+      emit([&](int y) {
+        char lab[48];
+        std::snprintf(lab, sizeof(lab), "  pkt %s/%s",
+                      format_count(s.pkt.alloc).c_str(),
+                      format_count(s.pkt.max).c_str());
+        put(y, 0, lab, C_DIM);
+        int bar_x = 22;
+        int bar_w = std::max(10, std::min(36, cols - bar_x - 18));
+        draw_bar(y, bar_x, bar_w, pu, bar_color(pu));
+        char pct[32];
+        std::snprintf(pct, sizeof(pct), " %4.1f%%  free %s", pu * 100.0,
+                      format_count(s.pkt.free).c_str());
+        put(y, bar_x + bar_w, pct, C_DIM);
+      });
+
+      emit([&](int y) {
+        put(y, 2, "RX", C_RX, A_BOLD);
+        char rbuf[16];
+        std::snprintf(rbuf, sizeof(rbuf), "%6s/s", format_rate(rxr).c_str());
+        put(y, 5, rbuf, C_RX);
+        int bx = 14;
+        int bw = std::max(8, (cols - 16) / 2 - 16);
+        draw_bar(y, bx, bw, rxr / max_both, C_RX);
+        put(y, bx + bw + 2, "TX", C_TX, A_BOLD);
+        std::snprintf(rbuf, sizeof(rbuf), "%6s/s", format_rate(txr).c_str());
+        put(y, bx + bw + 5, rbuf, C_TX);
+        draw_bar(y, bx + bw + 13, bw, txr / max_both, C_TX);
+      });
+
+      emit([&](int y) {
+        auto rxsp = sparkline(hist.series(s.id, "rx_evs", 32), 16);
+        auto txsp = sparkline(hist.series(s.id, "tx_evs", 32), 16);
+        put(y, 2, "rx ", C_DIM);
+        put(y, 5, rxsp, C_SPARK);
+        put(y, 22, " tx ", C_DIM);
+        put(y, 26, txsp, C_SPARK);
+        char extra[80];
+        std::snprintf(extra, sizeof(extra), "  drops %s  vis %zu",
+                      format_count(drops).c_str(), s.vis.size());
+        put(y, 44, extra, drops ? C_ERR : C_DIM);
+      });
+
+      // VI mini meters
+      for (const auto& vi : s.vis) {
+        emit([&](int y) {
+          char lab[64];
+          std::snprintf(lab, sizeof(lab), "  vi%d %-16s", vi.intf,
+                        vi.dev.c_str());
+          put(y, 0, lab, C_DIM);
+          put(y, 24, "RXQ", C_RX);
+          draw_bar(y, 28, 14, rxq_util(vi),
+                   rxq_util(vi) < 0.15 ? C_WARN : C_RX);
+          put(y, 44, "TXQ", C_TX);
+          draw_bar(y, 48, 14, txq_util(vi), bar_color(txq_util(vi)));
+          char q[40];
+          std::snprintf(q, sizeof(q), "  %llu/%llu  %llu/%llu",
+                        static_cast<unsigned long long>(vi.rxq_level),
+                        static_cast<unsigned long long>(vi.rxq_cap),
+                        static_cast<unsigned long long>(vi.txq_level),
+                        static_cast<unsigned long long>(vi.txq_cap));
+          put(y, 63, q, C_DIM);
+        });
+      }
+      emit([&](int y) { (void)y; });
+    }
+  }
+
+  template <typename Emit>
+  void draw_detail(Emit emit, int cols) {
+    const auto* s = current_stack();
+    if (!s) {
+      emit([&](int y) { put(y, 2, "no stack selected", C_DIM); });
+      if (latest() && !latest()->error.empty())
+        emit([&](int y) { put(y, 2, latest()->error, C_ERR); });
+      return;
+    }
+
+    emit([&](int y) {
+      char buf[256];
+      std::snprintf(buf, sizeof(buf),
+                    "#%d  %s  %s  nics %d primed %d  uid %d  pids %s", s->id,
+                    s->name.empty() ? "-" : s->name.c_str(),
+                    s->lock_state.empty() ? "?" : s->lock_state.c_str(),
+                    s->nics, s->primed, s->uid, join_pids(s->pids).c_str());
+      put(y, 1, buf, C_HEAD, A_BOLD);
+    });
+    emit([&](int y) {
+      std::string flags;
+      auto add = [&](const std::string& f) {
+        if (!f.empty()) {
+          if (!flags.empty()) flags += "  ";
+          flags += f;
+        }
+      };
+      add(opt_flag(*s, "EF_INT_DRIVEN", "INT_DRIVEN"));
+      add(opt_flag(*s, "EF_PIO", "PIO"));
+      add(opt_flag(*s, "EF_CTPIO", "CTPIO"));
+      add(opt_flag(*s, "EF_POLL_IN_KERNEL", "KPOLL"));
+      add(opt_flag(*s, "EF_MCAST_SEND", "MCAST_SEND"));
+      auto spin = s->opts.find("EF_SPIN_USEC");
+      if (spin != s->opts.end() && spin->second != "0")
+        add("SPIN=" + spin->second);
+      char buf[256];
+      std::snprintf(buf, sizeof(buf), "age %ds  created %s  %s  %s",
+                    s->age_secs, s->creation_time.c_str(),
+                    s->onload_ver.c_str(), flags.c_str());
+      put(y, 1, buf, C_DIM);
+    });
+    emit([&](int y) { (void)y; });
+
+    emit([&](int y) { put(y, 1, "packet buffers", C_TITLE, A_BOLD); });
+    emit([&](int y) {
+      double u = pkt_util(s->pkt);
+      char lab[64];
+      std::snprintf(lab, sizeof(lab), "alloc %s/%s",
+                    format_count(s->pkt.alloc).c_str(),
+                    format_count(s->pkt.max).c_str());
+      put(y, 1, lab, C_DIM);
+      int bx = 22;
+      int bw = std::max(12, cols - bx - 16);
+      draw_bar(y, bx, bw, u, bar_color(u));
+      char pct[24];
+      std::snprintf(pct, sizeof(pct), " %5.1f%%", u * 100.0);
+      put(y, bx + bw, pct, bar_color(u), A_BOLD);
+    });
+    emit([&](int y) {
+      auto meter = [&](int x, const char* name, uint64_t v, uint64_t maxv,
+                       int col) {
+        put(y, x, name, col, A_BOLD);
+        char n[16];
+        std::snprintf(n, sizeof(n), "%6s", format_count(v).c_str());
+        int nw = static_cast<int>(std::strlen(name));
+        put(y, x + nw + 1, n, col);
+        int bw = 12;
+        double frac = maxv ? static_cast<double>(v) / maxv : 0;
+        draw_bar(y, x + nw + 8, bw, frac, col);
+      };
+      uint64_t mx =
+          std::max(s->pkt.alloc, std::max(s->pkt.rx, s->pkt.tx));
+      if (mx == 0) mx = 1;
+      meter(1, "RX", s->pkt.rx, mx, C_RX);
+      meter(28, "TX", s->pkt.tx, mx, C_TX);
+      meter(55, "free", s->pkt.free, std::max(s->pkt.max, uint64_t{1}), C_OK);
+    });
+    emit([&](int y) {
+      char buf[256];
+      std::snprintf(buf, sizeof(buf),
+                    "ring %s  queued %s  pressure %s  tx_oflow %s  sock %s/%s",
+                    format_count(s->pkt.rx_ring).c_str(),
+                    format_count(s->pkt.rx_queued).c_str(),
+                    format_count(s->pkt.pressure_pool).c_str(),
+                    format_count(s->pkt.tx_oflow).c_str(),
+                    format_count(s->sock_alloc).c_str(),
+                    format_count(s->sock_max).c_str());
+      put(y, 1, buf, s->pkt.tx_oflow ? C_ERR : C_DIM);
+    });
+    emit([&](int y) { (void)y; });
+
+    emit([&](int y) { put(y, 1, "virtual interfaces", C_TITLE, A_BOLD); });
+    if (s->vis.empty()) {
+      emit([&](int y) { put(y, 3, "(none)", C_DIM); });
+    }
+    for (const auto& vi : s->vis) {
+      emit([&](int y) {
+        char lab[80];
+        std::snprintf(lab, sizeof(lab), "vi%-2d %-18s ch%-2d  ", vi.intf,
+                      vi.dev.c_str(), vi.channel);
+        put(y, 1, lab, C_HEAD);
+        put(y, 32, "RXQ", C_RX, A_BOLD);
+        draw_bar(y, 36, 16, rxq_util(vi),
+                 rxq_util(vi) < 0.15 ? C_WARN : C_RX);
+        char q[32];
+        std::snprintf(q, sizeof(q), " %llu/%llu",
+                      static_cast<unsigned long long>(vi.rxq_level),
+                      static_cast<unsigned long long>(vi.rxq_cap));
+        put(y, 53, q, C_DIM);
+      });
+      emit([&](int y) {
+        put(y, 32, "TXQ", C_TX, A_BOLD);
+        draw_bar(y, 36, 16, txq_util(vi), bar_color(txq_util(vi)));
+        char q[80];
+        std::snprintf(q, sizeof(q), " %llu/%llu  tot_pkts %s  oflow %llu",
+                      static_cast<unsigned long long>(vi.txq_level),
+                      static_cast<unsigned long long>(vi.txq_cap),
+                      format_count(vi.tx_tot_pkts).c_str(),
+                      static_cast<unsigned long long>(vi.txq_oflow));
+        put(y, 53, q, vi.txq_oflow ? C_ERR : C_DIM);
+      });
+    }
+    emit([&](int y) { (void)y; });
+
+    // rate histogram
+    emit([&](int y) {
+      put(y, 1, "rates  (from consecutive lots snapshots)", C_TITLE, A_BOLD);
+    });
+    emit([&](int y) {
+      put(y, 3, "counter            value      /s                  spark",
+          C_DIM);
+    });
+
+    struct Row {
+      std::string name;
+      uint64_t value;
+      double rate;
+      bool problem;
+    };
+    std::vector<Row> rows;
+    for (const char* n : kFeatured) {
+      if (s->stats.find(n) == s->stats.end()) continue;
+      rows.push_back({n, stat_of(*s, n), hist.rate(s->id, n),
+                      is_problem_stat(n)});
+    }
+    for (const auto& kv : s->stats) {
+      if (!is_problem_stat(kv.first)) continue;
+      if (kv.second == 0 && hist.rate(s->id, kv.first) == 0) continue;
+      bool already = false;
+      for (const auto& r : rows)
+        if (r.name == kv.first) already = true;
+      if (!already)
+        rows.push_back({kv.first, kv.second, hist.rate(s->id, kv.first), true});
+    }
+    std::sort(rows.begin(), rows.end(),
+              [](const Row& a, const Row& b) { return a.rate > b.rate; });
+
+    double max_rate = 0;
+    for (const auto& r : rows) max_rate = std::max(max_rate, r.rate);
+    if (max_rate <= 0) max_rate = 1;
+
+    int spark_w = clampi(cols - 56, 8, 40);
+    int bar_w = clampi(cols - 42 - spark_w, 8, 28);
+
+    for (const auto& r : rows) {
+      emit([&](int y) {
+        int col = r.problem ? C_ERR : (r.rate > 0 ? C_HEAD : C_DIM);
+        char name[20];
+        std::snprintf(name, sizeof(name), "%-18s", r.name.c_str());
+        put(y, 1, name, col);
+        char val[12];
+        std::snprintf(val, sizeof(val), "%10s", format_count(r.value).c_str());
+        put(y, 20, val, C_DIM);
+        char rt[10];
+        std::snprintf(rt, sizeof(rt), "%8s", format_rate(r.rate).c_str());
+        put(y, 31, rt, r.problem ? C_ERR : C_OK);
+        draw_bar(y, 41, bar_w, r.rate / max_rate,
+                 r.problem ? C_ERR : C_ACCENT);
+        auto sp = sparkline(hist.series(s->id, r.name, spark_w), spark_w);
+        put(y, 42 + bar_w, sp, r.problem ? C_ERR : C_SPARK);
+      });
+    }
+    emit([&](int y) { (void)y; });
+
+    emit([&](int y) {
+      char t[64];
+      std::snprintf(t, sizeof(t), "sockets  %zu", s->sockets.size());
+      put(y, 1, t, C_TITLE, A_BOLD);
+    });
+    emit([&](int y) {
+      put(y, 1,
+          "proto  id     local                  remote                 "
+          "rcv        snd",
+          C_DIM);
+    });
+    if (s->sockets.empty()) {
+      emit([&](int y) { put(y, 3, "(none)", C_DIM); });
+    }
+    for (const auto& sk : s->sockets) {
+      emit([&](int y) {
+        int col = sk.proto == "TCP" ? C_TCP : C_UDP;
+        char buf[256];
+        std::snprintf(buf, sizeof(buf), "%-4s  %-6d %-22s %-22s %6s q=%llu  %6s",
+                      sk.proto.c_str(), sk.sock_id, sk.lcl.c_str(),
+                      sk.rmt.c_str(), format_count(sk.rcv_tot_pkts).c_str(),
+                      static_cast<unsigned long long>(sk.rcv_q_pkts),
+                      format_count(sk.snd_ul).c_str());
+        put(y, 1, buf, col);
+        if (sk.rcv_oflow_drop || sk.rcv_mem_drop) {
+          char d[40];
+          std::snprintf(d, sizeof(d), "  DROP oflow=%llu mem=%llu",
+                        static_cast<unsigned long long>(sk.rcv_oflow_drop),
+                        static_cast<unsigned long long>(sk.rcv_mem_drop));
+          put(y, std::min(cols - 28, 90), d, C_ERR);
+        }
+      });
+    }
+  }
+
+  template <typename Emit>
+  void draw_stats(Emit emit, int cols) {
+    const auto* s = current_stack();
+    if (!s) {
+      emit([&](int y) { put(y, 2, "no stack", C_DIM); });
+      return;
+    }
+    emit([&](int y) {
+      const char* sm =
+          sort_mode == 0 ? "rate" : sort_mode == 1 ? "name" : "value";
+      char buf[128];
+      std::snprintf(buf, sizeof(buf),
+                    "all counters  stack #%d  sort=%s  zeros %s  (z toggle, "
+                    "/ cycle sort)",
+                    s->id, sm, hide_zero ? "hidden" : "shown");
+      put(y, 1, buf, C_TITLE, A_BOLD);
+    });
+    emit([&](int y) {
+      put(y, 1, "section            counter                         value       /s    spark",
+          C_DIM);
+    });
+
+    struct Row {
+      std::string section;
+      std::string name;
+      uint64_t value;
+      double rate;
+    };
+    std::vector<Row> rows;
+    rows.reserve(s->stat_order.size());
+    for (const auto& name : s->stat_order) {
+      uint64_t v = stat_of(*s, name);
+      double r = hist.rate(s->id, name);
+      if (hide_zero && v == 0 && r == 0) continue;
+      std::string sec;
+      auto it = s->stat_section.find(name);
+      if (it != s->stat_section.end()) sec = it->second;
+      rows.push_back({sec, name, v, r});
+    }
+    if (sort_mode == 0) {
+      std::stable_sort(rows.begin(), rows.end(),
+                       [](const Row& a, const Row& b) { return a.rate > b.rate; });
+    } else if (sort_mode == 1) {
+      std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+        return a.name < b.name;
+      });
+    } else {
+      std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+        return a.value > b.value;
+      });
+    }
+
+    int spark_w = clampi(cols - 72, 8, 32);
+    for (const auto& r : rows) {
+      emit([&](int y) {
+        bool prob = is_problem_stat(r.name);
+        int col = prob ? C_ERR : (r.rate > 0 ? C_HEAD : C_DIM);
+        char sec[18];
+        std::snprintf(sec, sizeof(sec), "%-16s",
+                      r.section.c_str());
+        put(y, 1, sec, C_DIM);
+        char name[32];
+        std::snprintf(name, sizeof(name), "%-30s", r.name.c_str());
+        put(y, 18, name, col);
+        char val[12];
+        std::snprintf(val, sizeof(val), "%10s", format_count(r.value).c_str());
+        put(y, 49, val, C_DIM);
+        char rt[10];
+        std::snprintf(rt, sizeof(rt), "%8s", format_rate(r.rate).c_str());
+        put(y, 60, rt, prob ? C_ERR : C_OK);
+        auto sp = sparkline(hist.series(s->id, r.name, spark_w), spark_w);
+        put(y, 70, sp, prob ? C_ERR : C_SPARK);
+      });
+    }
+    if (rows.empty()) {
+      emit([&](int y) { put(y, 3, "(all zeros hidden — press z)", C_DIM); });
+    }
+  }
+
+  template <typename Emit>
+  void draw_raw(Emit emit) {
+    const auto* d = latest();
+    if (!d) {
+      emit([&](int y) { put(y, 2, "no dump yet", C_DIM); });
+      return;
+    }
+    emit([&](int y) {
+      put(y, 1, "raw onload_stackdump lots", C_TITLE, A_BOLD);
+    });
+    std::istringstream in(d->raw);
+    std::string line;
+    while (std::getline(in, line)) {
+      emit([&](int y) { put(y, 0, line, C_DIM); });
+    }
+  }
+
+  template <typename Emit>
+  void draw_help(Emit emit, int /*cols*/) {
+    const char* lines[] = {
+        "onload lots TUI",
+        "Launches  onload_stackdump lots  on an interval and graphs the",
+        "per-stack dump: packet buffers, VI rings, counter rates, sockets.",
+        "",
+        "Keys",
+        "  q            quit",
+        "  Esc          quit (or close help / cancel load)",
+        "  f            load a lots dump file  (empty path = live)",
+        "  Tab, n       next stack",
+        "  Shift-Tab, p previous stack",
+        "  o            overview (all stacks as cards)",
+        "  g, Enter     gauge / detail view for the selected stack",
+        "  s            all statistics (scrollable)",
+        "  d            raw lots dump",
+        "  z            show / hide zero counters",
+        "  /            cycle sort (rate, name, value)",
+        "  space        pause / resume sampling",
+        "  r            sample now",
+        "  + / -        faster / slower interval",
+        "  h/j/k/l      scroll left/down/up/right  (vi)",
+        "  Ctrl-U       page up     Ctrl-D  page down",
+        "  arrows       scroll      PgUp/PgDn  page",
+        "  ?            this help",
+        "",
+        "Bars are filled from the latest snapshot. Sparklines and /s",
+        "rates are deltas between consecutive lots samples.",
+        "Drop / error counters render in red when non-zero.",
+    };
+    for (const char* L : lines) {
+      emit([&](int y) {
+        int col = (y == 3 || std::strcmp(L, "Keys") == 0 ||
+                   std::strcmp(L, "onload lots TUI") == 0)
+                      ? C_TITLE
+                      : C_HEAD;
+        if (L[0] == 0) col = C_DIM;
+        put(y, 2, L, std::strcmp(L, "onload lots TUI") == 0 ? C_TITLE : C_HEAD);
+        (void)col;
+      });
+    }
+  }
+
+  bool handle_scroll(int ch) {
+    int page = std::max(1, page_rows);
+    switch (ch) {
+      case 'k':
+      case KEY_UP:
+        scroll = std::max(0, scroll - 1);
+        return true;
+      case 'j':
+      case KEY_DOWN:
+        scroll = std::min(max_scroll, scroll + 1);
+        return true;
+      case 'h':
+      case KEY_LEFT:
+        col_scroll = std::max(0, col_scroll - 1);
+        return true;
+      case 'l':
+      case KEY_RIGHT:
+        col_scroll = std::min(max_hscroll, col_scroll + 1);
+        return true;
+      case 21:  // Ctrl-U
+      case KEY_PPAGE:
+        scroll = std::max(0, scroll - page);
+        return true;
+      case 4:  // Ctrl-D
+      case KEY_NPAGE:
+        scroll = std::min(max_scroll, scroll + page);
+        return true;
+      case KEY_HOME:
+        scroll = 0;
+        return true;
+      case KEY_END:
+        scroll = max_scroll;
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  bool handle_prompt_key(int ch) {
+    auto clamp_cur = [&] {
+      prompt_cur = clampi(prompt_cur, 0, static_cast<int>(prompt_path.size()));
+    };
+    switch (ch) {
+      case 27:
+        prompting = false;
+        return true;
+      case '\n':
+      case KEY_ENTER:
+        prompting = false;
+        apply_lots_source(prompt_path);
+        return true;
+      case KEY_BACKSPACE:
+      case 127:
+      case 8:
+        if (prompt_cur > 0) {
+          prompt_path.erase(static_cast<size_t>(prompt_cur - 1), 1);
+          --prompt_cur;
+        }
+        return true;
+      case KEY_DC:
+        if (prompt_cur < static_cast<int>(prompt_path.size()))
+          prompt_path.erase(static_cast<size_t>(prompt_cur), 1);
+        return true;
+      case KEY_LEFT:
+        if (prompt_cur > 0) --prompt_cur;
+        return true;
+      case KEY_RIGHT:
+        if (prompt_cur < static_cast<int>(prompt_path.size())) ++prompt_cur;
+        return true;
+      case KEY_HOME:
+      case 1:  // Ctrl-A
+        prompt_cur = 0;
+        return true;
+      case KEY_END:
+      case 5:  // Ctrl-E
+        prompt_cur = static_cast<int>(prompt_path.size());
+        return true;
+      case 21:  // Ctrl-U  clear (readline/vim cmdline)
+        prompt_path.clear();
+        prompt_cur = 0;
+        return true;
+      case 23:  // Ctrl-W  delete word
+        while (prompt_cur > 0 &&
+               std::isspace(static_cast<unsigned char>(
+                   prompt_path[static_cast<size_t>(prompt_cur - 1)]))) {
+          prompt_path.erase(static_cast<size_t>(prompt_cur - 1), 1);
+          --prompt_cur;
+        }
+        while (prompt_cur > 0 &&
+               !std::isspace(static_cast<unsigned char>(
+                   prompt_path[static_cast<size_t>(prompt_cur - 1)]))) {
+          prompt_path.erase(static_cast<size_t>(prompt_cur - 1), 1);
+          --prompt_cur;
+        }
+        return true;
+      default:
+        if (ch >= 32 && ch < 127) {
+          prompt_path.insert(prompt_path.begin() + prompt_cur,
+                             static_cast<char>(ch));
+          ++prompt_cur;
+          clamp_cur();
+        }
+        return true;
+    }
+  }
+
+  bool handle_key(int ch) {
+    if (prompting) return handle_prompt_key(ch);
+
+    if (handle_scroll(ch)) return true;
+
+    if (view == View::Help) {
+      if (ch == 'q' || ch == 'Q') return false;
+      if (ch != ERR) {
+        view = prev_view;
+        scroll = 0;
+        col_scroll = 0;
+      }
+      return true;
+    }
+    switch (ch) {
+      case 'q':
+      case 'Q':
+        return false;
+      case 27:
+        return false;
+      case 'f':
+      case 'F':
+        begin_load_prompt();
+        break;
+      case '?':
+        prev_view = view;
+        view = View::Help;
+        scroll = 0;
+        col_scroll = 0;
+        break;
+      case 'o':
+      case 'O':
+        view = View::Overview;
+        scroll = 0;
+        col_scroll = 0;
+        break;
+      case 'g':
+      case 'G':
+      case '\n':
+      case KEY_ENTER:
+        view = View::Detail;
+        scroll = 0;
+        col_scroll = 0;
+        break;
+      case 's':
+      case 'S':
+        view = View::Stats;
+        scroll = 0;
+        col_scroll = 0;
+        break;
+      case 'd':
+      case 'D':
+        view = View::Raw;
+        scroll = 0;
+        col_scroll = 0;
+        break;
+      case ' ':
+        paused = !paused;
+        break;
+      case 'r':
+      case 'R':
+        refresh_now();
+        break;
+      case 'z':
+      case 'Z':
+        hide_zero = !hide_zero;
+        break;
+      case '/':
+        sort_mode = (sort_mode + 1) % 3;
+        break;
+      case '+':
+      case '=':
+        cfg.interval_sec = std::max(0.2, cfg.interval_sec - 0.2);
+        break;
+      case '-':
+      case '_':
+        cfg.interval_sec = std::min(10.0, cfg.interval_sec + 0.2);
+        break;
+      case '\t':
+      case 'n':
+      case 'N':
+        if (latest() && !latest()->stacks.empty()) {
+          stack_idx = (stack_idx + 1) % static_cast<int>(latest()->stacks.size());
+          scroll = 0;
+        }
+        break;
+      case KEY_BTAB:
+      case 'p':
+      case 'P':
+        if (latest() && !latest()->stacks.empty()) {
+          int n = static_cast<int>(latest()->stacks.size());
+          stack_idx = (stack_idx + n - 1) % n;
+          scroll = 0;
+        }
+        break;
+      case KEY_RESIZE:
+        break;
+      default:
+        break;
+    }
+    return true;
+  }
+
+  int run() {
+    setlocale(LC_ALL, "");
+    const char* cs = nl_langinfo(CODESET);
+    g_utf8 = cs && std::strcmp(cs, "UTF-8") == 0;
+
+    std::signal(SIGINT, on_signal);
+    std::signal(SIGTERM, on_signal);
+
+    initscr();
+    cbreak();
+    noecho();
+    keypad(stdscr, TRUE);
+    nodelay(stdscr, TRUE);
+    curs_set(0);
+    set_escdelay(25);
+    init_colors();
+
+    refresh_now();
+    auto next = std::chrono::steady_clock::now() +
+                std::chrono::milliseconds(
+                    static_cast<int>(cfg.interval_sec * 1000));
+
+    bool running = true;
+    while (running && !g_stop) {
+      auto now = std::chrono::steady_clock::now();
+      bool live = cfg.file.empty();
+      if (!paused && live && now >= next) {
+        refresh_now();
+        next = now + std::chrono::milliseconds(
+                         static_cast<int>(cfg.interval_sec * 1000));
+      }
+
+      draw();
+
+      int ch = getch();
+      if (ch != ERR) {
+        running = handle_key(ch);
+      } else {
+        napms(30);
+      }
+    }
+
+    endwin();
+    return 0;
+  }
+};
+
+}  // namespace
+
+int run_tui(const Config& cfg) {
+  App app;
+  app.cfg = cfg;
+  if (!cfg.file.empty()) app.view = View::Detail;
+  return app.run();
+}
+
+void print_snapshot(const DumpSnapshot& dump, const History* hist) {
+  if (!dump.error.empty() && dump.stacks.empty()) {
+    std::cerr << dump.error << "\n";
+    return;
+  }
+  if (dump.stacks.empty()) {
+    std::cout << "no Onload stacks\n";
+    return;
+  }
+  for (const auto& s : dump.stacks) {
+    std::cout << "stack " << s.id << "  name=" << s.name
+              << "  lock=" << s.lock_state << "  age=" << s.age_secs << "s"
+              << "  pids=" << join_pids(s.pids) << "\n";
+    std::cout << "  pkt_bufs alloc=" << s.pkt.alloc << "/" << s.pkt.max
+              << " free=" << s.pkt.free << " rx=" << s.pkt.rx
+              << " tx=" << s.pkt.tx << "\n";
+    for (const auto& vi : s.vis) {
+      std::cout << "  vi" << vi.intf << " " << vi.dev
+                << "  rxq=" << vi.rxq_level << "/" << vi.rxq_cap
+                << "  txq=" << vi.txq_level << "/" << vi.txq_cap
+                << "  tot_pkts=" << vi.tx_tot_pkts << "\n";
+    }
+    for (const auto& sk : s.sockets) {
+      std::cout << "  " << sk.proto << " " << sk.stack_id << ":" << sk.sock_id
+                << "  " << sk.lcl << " -> " << sk.rmt
+                << "  rcv=" << sk.rcv_tot_pkts << " snd=" << sk.snd_ul << "\n";
+    }
+    const char* show[] = {"rx_evs", "tx_evs", "k_polls", "u_polls",
+                          "interrupts", "pio_pkts", "udp_in_dgrams",
+                          "udp_out_dgrams"};
+    for (const char* n : show) {
+      if (s.stats.count(n) == 0) continue;
+      std::cout << "  " << n << "=" << stat_of(s, n);
+      if (hist) std::cout << "  " << format_rate(hist->rate(s.id, n)) << "/s";
+      std::cout << "\n";
+    }
+    std::cout << "  counters=" << s.stats.size() << "\n";
+  }
+}
+
+}  // namespace lots
