@@ -57,6 +57,8 @@ int g_xoff = 0;
 int g_content_w = 0;
 int g_emit_vy = -1;
 int g_current_hit_vy = -1;
+int g_clip_top = 0;
+int g_clip_bot = 1 << 30;
 std::string g_search;
 std::vector<int>* g_hits = nullptr;
 
@@ -147,6 +149,30 @@ bool icase_has(const std::string& hay, const std::string& needle) {
   return icase_find(hay, needle) != std::string::npos;
 }
 
+// Byte length of a UTF-8 prefix that occupies at most max_cols cells.
+// Never splits a codepoint (avoids a garbled cell that shifts later rows).
+int utf8_bytes_for_cols(const char* p, int nbytes, int max_cols) {
+  if (!p || nbytes <= 0 || max_cols <= 0) return 0;
+  int i = 0;
+  int cols = 0;
+  while (i < nbytes && cols < max_cols) {
+    unsigned char c = static_cast<unsigned char>(p[i]);
+    int clen = 1;
+    if ((c & 0x80) == 0)
+      clen = 1;
+    else if ((c & 0xE0) == 0xC0)
+      clen = 2;
+    else if ((c & 0xF0) == 0xE0)
+      clen = 3;
+    else if ((c & 0xF8) == 0xF0)
+      clen = 4;
+    if (i + clen > nbytes) break;
+    i += clen;
+    ++cols;
+  }
+  return i;
+}
+
 void put(int y, int x, const std::string& s, int color = 0, int attr = 0) {
   int rows, cols;
   getmaxyx(stdscr, rows, cols);
@@ -157,7 +183,8 @@ void put(int y, int x, const std::string& s, int color = 0, int attr = 0) {
   }
   int orig_x = x;
   x -= g_xoff;
-  if (y < 0 || y >= rows || cols <= 0) return;
+  if (y < g_clip_top || y >= g_clip_bot || y < 0 || y >= rows || cols <= 0)
+    return;
   if (x < cols) {
     const char* p = s.c_str();
     int n = static_cast<int>(s.size());
@@ -172,10 +199,11 @@ void put(int y, int x, const std::string& s, int color = 0, int attr = 0) {
         n = 0;
       }
     }
-    if (n > 0) {
+    int nb = utf8_bytes_for_cols(p, n, cols - dx);
+    if (nb > 0) {
       if (color) attron(COLOR_PAIR(color));
       if (attr) attron(attr);
-      mvaddnstr(y, dx, p, std::min(n, cols - dx));
+      mvaddnstr(y, dx, p, nb);
       if (attr) attroff(attr);
       if (color) attroff(COLOR_PAIR(color));
     }
@@ -201,9 +229,12 @@ void put(int y, int x, const std::string& s, int color = 0, int attr = 0) {
         n = static_cast<int>(piece.size() - off);
         dx = 0;
       }
-      attron(COLOR_PAIR(pair) | A_BOLD);
-      mvaddnstr(y, dx, p, std::min(n, cols - dx));
-      attroff(COLOR_PAIR(pair) | A_BOLD);
+      int nb = utf8_bytes_for_cols(p, n, cols - dx);
+      if (nb > 0) {
+        attron(COLOR_PAIR(pair) | A_BOLD);
+        mvaddnstr(y, dx, p, nb);
+        attroff(COLOR_PAIR(pair) | A_BOLD);
+      }
       (void)hw;
     }
     pos += std::max<size_t>(g_search.size(), 1);
@@ -213,7 +244,7 @@ void put(int y, int x, const std::string& s, int color = 0, int attr = 0) {
 void hline_row(int y, int x, int n, int color = C_BOX) {
   int rows, cols;
   getmaxyx(stdscr, rows, cols);
-  if (y < 0 || y >= rows) return;
+  if (y < g_clip_top || y >= g_clip_bot || y < 0 || y >= rows) return;
   n = std::min(n, cols - x);
   if (n <= 0) return;
   if (color) attron(COLOR_PAIR(color));
@@ -479,6 +510,8 @@ struct App {
     erase();
     g_xoff = 0;
     g_content_w = 0;
+    g_clip_top = 0;
+    g_clip_bot = rows;
     draw_header(cols);
     int header_h = 3;
     int footer_h = 1;
@@ -505,6 +538,8 @@ struct App {
 
     g_content_w = 0;
     g_xoff = col_scroll;
+    g_clip_top = body_top;
+    g_clip_bot = std::max(body_top, body_bot);
     if (view == View::Help) {
       draw_help(emit, cols);
     } else if (view == View::Raw) {
@@ -518,6 +553,8 @@ struct App {
     }
     g_xoff = 0;
     g_emit_vy = -1;
+    g_clip_top = 0;
+    g_clip_bot = rows;
     g_hits = nullptr;
     search_hits = std::move(collected);
     if (search_hits.empty())
