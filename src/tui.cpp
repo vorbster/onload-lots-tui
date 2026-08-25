@@ -92,6 +92,24 @@ int display_cols(const std::string& s) {
   return n;
 }
 
+std::string pad_right(const std::string& s, int w) {
+  int n = display_cols(s);
+  if (n >= w) return s;
+  return s + std::string(static_cast<size_t>(w - n), ' ');
+}
+
+int max_stat_name_width(const StackSnapshot& s) {
+  int w = display_cols("counter");
+  for (const auto& kv : s.stats) w = std::max(w, display_cols(kv.first));
+  return w;
+}
+
+int max_stat_section_width(const StackSnapshot& s) {
+  int w = display_cols("section");
+  for (const auto& kv : s.stat_section) w = std::max(w, display_cols(kv.second));
+  return w;
+}
+
 size_t skip_cols(const std::string& s, int n) {
   size_t i = 0;
   while (n > 0 && i < s.size()) {
@@ -909,9 +927,15 @@ struct App {
     emit([&](int y) {
       put(y, 1, "rates  (from consecutive lots snapshots)", C_TITLE, A_BOLD);
     });
+    const int name_w = max_stat_name_width(*s);
+    const int x_val = 1 + name_w + 2;
+    const int x_rate = x_val + 10 + 1;
+    const int x_bar = x_rate + 8 + 2;
     emit([&](int y) {
-      put(y, 3, "counter            value      /s                  spark",
-          C_DIM);
+      put(y, 1, pad_right("counter", name_w), C_DIM);
+      put(y, x_val, "     value", C_DIM);
+      put(y, x_rate, "      /s", C_DIM);
+      put(y, x_bar, "spark", C_DIM);
     });
 
     struct Row {
@@ -942,25 +966,23 @@ struct App {
     for (const auto& r : rows) max_rate = std::max(max_rate, r.rate);
     if (max_rate <= 0) max_rate = 1;
 
-    int spark_w = clampi(cols - 56, 8, 40);
-    int bar_w = clampi(cols - 42 - spark_w, 8, 28);
+    int spark_w = clampi(cols - x_bar - 18, 8, 40);
+    int bar_w = clampi(cols - x_bar - spark_w - 2, 8, 28);
 
     for (const auto& r : rows) {
       emit([&](int y) {
         int col = r.problem ? C_ERR : (r.rate > 0 ? C_HEAD : C_DIM);
-        char name[20];
-        std::snprintf(name, sizeof(name), "%-18s", r.name.c_str());
-        put(y, 1, name, col);
+        put(y, 1, pad_right(r.name, name_w), col);
         char val[12];
         std::snprintf(val, sizeof(val), "%10s", format_count(r.value).c_str());
-        put(y, 20, val, C_DIM);
+        put(y, x_val, val, C_DIM);
         char rt[10];
         std::snprintf(rt, sizeof(rt), "%8s", format_rate(r.rate).c_str());
-        put(y, 31, rt, r.problem ? C_ERR : C_OK);
-        draw_bar(y, 41, bar_w, r.rate / max_rate,
+        put(y, x_rate, rt, r.problem ? C_ERR : C_OK);
+        draw_bar(y, x_bar, bar_w, r.rate / max_rate,
                  r.problem ? C_ERR : C_ACCENT);
         auto sp = sparkline(hist.series(s->id, r.name, spark_w), spark_w);
-        put(y, 42 + bar_w, sp, r.problem ? C_ERR : C_SPARK);
+        put(y, x_bar + bar_w + 1, sp, r.problem ? C_ERR : C_SPARK);
       });
     }
     emit([&](int y) { (void)y; });
@@ -1080,9 +1102,18 @@ struct App {
                     s->id, sm, hide_zero ? "hidden" : "shown");
       put(y, 1, buf, C_TITLE, A_BOLD);
     });
+    const int sec_w = max_stat_section_width(*s);
+    const int name_w = max_stat_name_width(*s);
+    const int x_name = 1 + sec_w + 2;
+    const int x_val = x_name + name_w + 2;
+    const int x_rate = x_val + 10 + 2;
+    const int x_spark = x_rate + 8 + 2;
     emit([&](int y) {
-      put(y, 1, "section            counter                         value       /s    spark",
-          C_DIM);
+      put(y, 1, pad_right("section", sec_w), C_DIM);
+      put(y, x_name, pad_right("counter", name_w), C_DIM);
+      put(y, x_val, "     value", C_DIM);
+      put(y, x_rate, "      /s", C_DIM);
+      put(y, x_spark, "spark", C_DIM);
     });
 
     struct Row {
@@ -1125,26 +1156,21 @@ struct App {
                  rows.end());
     }
 
-    int spark_w = clampi(cols - 72, 8, 32);
+    int spark_w = clampi(cols - x_spark - 1, 8, 32);
     for (const auto& r : rows) {
       emit([&](int y) {
         bool prob = is_problem_stat(r.name);
         int col = prob ? C_ERR : (r.rate > 0 ? C_HEAD : C_DIM);
-        char sec[18];
-        std::snprintf(sec, sizeof(sec), "%-16s",
-                      r.section.c_str());
-        put(y, 1, sec, C_DIM);
-        char name[32];
-        std::snprintf(name, sizeof(name), "%-30s", r.name.c_str());
-        put(y, 18, name, col);
+        put(y, 1, pad_right(r.section, sec_w), C_DIM);
+        put(y, x_name, pad_right(r.name, name_w), col);
         char val[12];
         std::snprintf(val, sizeof(val), "%10s", format_count(r.value).c_str());
-        put(y, 49, val, C_DIM);
+        put(y, x_val, val, C_DIM);
         char rt[10];
         std::snprintf(rt, sizeof(rt), "%8s", format_rate(r.rate).c_str());
-        put(y, 60, rt, prob ? C_ERR : C_OK);
+        put(y, x_rate, rt, prob ? C_ERR : C_OK);
         auto sp = sparkline(hist.series(s->id, r.name, spark_w), spark_w);
-        put(y, 70, sp, prob ? C_ERR : C_SPARK);
+        put(y, x_spark, sp, prob ? C_ERR : C_SPARK);
       });
     }
     if (rows.empty()) {
