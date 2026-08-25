@@ -27,7 +27,7 @@ void usage(const char* argv0) {
       << "      --self-test      parse testdata and check invariants\n"
       << "  -h, --help           this help\n"
       << "\n"
-      << "keys: q quit  f load  hjkl g/G scroll  ^U/^D page  ? help\n";
+      << "keys: q quit  / search  n/N  hjkl g/G  f load  ? help\n";
 }
 
 bool is_regular_file(const std::string& path) {
@@ -52,20 +52,93 @@ int self_test(const std::string& path) {
     }
   };
   expect(!dump.stacks.empty(), "parsed at least one stack");
+
+  const lots::StackSnapshot* udp = nullptr;
+  const lots::StackSnapshot* tcp = nullptr;
+  for (const auto& s : dump.stacks) {
+    for (const auto& sk : s.sockets) {
+      if (sk.proto == "UDP" && !udp) udp = &s;
+      if (sk.proto == "TCP" && !tcp) tcp = &s;
+    }
+  }
+
+  if (udp) {
+    expect(udp->id == 2, "udp stack id 2");
+    expect(udp->name == "mcast-udp-u1000", "udp stack name");
+    expect(udp->pkt.max == 32768, "pkt max 32768");
+    expect(udp->pkt.alloc > 0, "pkt alloc > 0");
+    expect(udp->vis.size() == 2, "two VIs");
+    expect(udp->sockets.size() == 2, "two udp sockets");
+    expect(udp->stats.count("tx_evs") == 1, "tx_evs present");
+    expect(udp->stats.count("udp_out_dgrams") == 1, "udp_out_dgrams present");
+    expect(udp->lock_state == "UNLOCKED", "unlocked");
+    expect(!udp->pids.empty(), "pids parsed");
+    expect(udp->vis[0].rxq_cap == 511, "rxq cap");
+    expect(udp->sockets[0].proto == "UDP", "udp socket");
+  }
+
+  if (tcp) {
+    expect(tcp->id == 7, "tcp stack id 7");
+    expect(tcp->name == "ucast-tcp-u1000", "tcp stack name");
+    expect(tcp->sockets.size() >= 3, "listen + established sockets");
+    expect(tcp->stats.count("tcp_in_segs") == 1, "tcp_in_segs present");
+    expect(tcp->stats.at("tcp_in_segs") == 606, "tcp_in_segs 606");
+    expect(tcp->lock_state == "UNLOCKED", "tcp unlocked");
+    const lots::SocketInfo* listen = nullptr;
+    const lots::SocketInfo* recv = nullptr;
+    const lots::SocketInfo* send = nullptr;
+    for (const auto& sk : tcp->sockets) {
+      expect(sk.proto == "TCP", "tcp proto");
+      if (sk.state == "LISTEN") listen = &sk;
+      if (sk.sock_id == 2042) recv = &sk;
+      if (sk.sock_id == 2041) send = &sk;
+    }
+    expect(listen != nullptr, "LISTEN socket");
+    if (listen) {
+      expect(listen->listenq_n == 1, "listenq n");
+      expect(listen->listenq_max == 1024, "listenq max");
+      expect(listen->acceptq_max == 128, "acceptq max");
+      expect(listen->accepted == 2, "accepted 2");
+    }
+    expect(recv != nullptr, "recv established socket");
+    if (recv) {
+      expect(recv->state == "ESTABLISHED", "recv ESTABLISHED");
+      expect(recv->rcv_bytes == 18855, "rcv bytes");
+      expect(recv->rcv_tot_pkts == 0x12e, "rcv tot_pkts hex 12e");
+      expect(recv->rcv_q_pkts == 2, "rcv q_pkts 2+0");
+      expect(recv->cwnd == 3320, "recv cwnd not overwritten by limited");
+      expect(recv->nagle == 0, "recv nagle 0");
+      expect(recv->ssthresh == 262140, "ssthresh");
+      expect(recv->eff_mss == 1660, "eff_mss");
+      expect(recv->rto == 924, "rto");
+      expect(recv->curr_retrans == 1, "curr_retrans");
+      expect(recv->total_retrans == 4, "total_retrans");
+      expect(recv->dupacks == 2, "dupacks");
+      expect(recv->ooo_pkts == 3, "ooo_pkts");
+      expect(recv->cong == "Open", "cong Open");
+      expect(recv->tcpflags.find("ESTAB") != std::string::npos, "tcpflags ESTAB");
+      expect(recv->local_peer == 2041, "local_peer");
+      expect(recv->flags.find("OS_BACKED") != std::string::npos, "OS_BACKED flags");
+    }
+    expect(send != nullptr, "send established socket");
+    if (send) {
+      expect(send->snd_send == 1234, "send queue bytes");
+      expect(send->snd_send_pkts == 2, "send queue pkts");
+      expect(send->inflight == 4096, "inflight bytes");
+      expect(send->inflight_pkts == 3, "inflight pkts");
+      expect(send->bytes_acked == 18855, "bytes_acked");
+      expect(send->cwnd == 3320, "send cwnd");
+      expect(send->nagle == 7, "nagle from limited line");
+      expect(send->tcpflags.find("PASSIVE") != std::string::npos, "PASSIVE");
+    }
+  }
+
+  if (!udp && !tcp) {
+    expect(false, "parsed UDP or TCP sockets");
+  }
+
   if (!dump.stacks.empty()) {
     const auto& s = dump.stacks[0];
-    expect(s.id == 2, "stack id 2");
-    expect(s.name == "mcast-udp-u1000", "stack name");
-    expect(s.pkt.max == 32768, "pkt max 32768");
-    expect(s.pkt.alloc > 0, "pkt alloc > 0");
-    expect(s.vis.size() == 2, "two VIs");
-    expect(s.sockets.size() == 2, "two sockets");
-    expect(s.stats.count("tx_evs") == 1, "tx_evs present");
-    expect(s.stats.count("udp_out_dgrams") == 1, "udp_out_dgrams present");
-    expect(s.lock_state == "UNLOCKED", "unlocked");
-    expect(!s.pids.empty(), "pids parsed");
-    expect(s.vis[0].rxq_cap == 511, "rxq cap");
-    expect(s.sockets[0].proto == "UDP", "udp socket");
     std::cout << "self-test ok  stacks=" << dump.stacks.size()
               << " stats=" << s.stats.size() << " vis=" << s.vis.size()
               << " socks=" << s.sockets.size() << "\n";

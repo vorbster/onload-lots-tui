@@ -1,0 +1,132 @@
+============================================================
+ci_netif_dump_to_logger: stack=7 name=ucast-tcp-u1000
+  cplane_pid=933
+  namespace=net:[4026531833]
+  Onload ddfa9df4 2026-08-11 master  uid=1000 pid=1916628 ns_flags=80
+  creation_time=2026-08-25 17:44:01 (delta=315secs)
+  lock=0 UNLOCKED  nics=3 primed=3 deferred=0 rx_ports=3 tx_ports=3
+  sock_bufs: max=8192 n_allocated=2048 free=2043
+  pkt_bufs: max=32768 alloc=2048 free=988 async=0
+  pkt_bufs: rx=1060 rx_ring=992 rx_queued=4 pressure_pool=64
+  pkt_bufs: tx=0 tx_ring=0 tx_oflow=0
+  pkt_bufs: in_loopback=0 in_sock=0
+ci_netif_dump_vi: stack=7 intf=0 dev=sfc.onload.0 hw=1B2
+  vi=272 pd_owner=3 channel=0 tcpdump=off vi_flags=800000 oo_vi_flags=101
+  evq: cap=2047 current=8 is_32_evs=0 is_ev=0
+  rxq: cap=511 lim=511 spc=15 level=496 total_desc=0
+  txq: cap=511 lim=511 spc=511 level=0 pkts=0 oflow_pkts=0
+  txq: pio_buf_size=4096 tot_pkts=0 bytes=0
+ci_netif_dump_vi: stack=7 intf=1 dev=sfc.onload.1 hw=1B2
+  vi=272 pd_owner=3 channel=0 tcpdump=off vi_flags=800000 oo_vi_flags=101
+  evq: cap=2047 current=8 is_32_evs=0 is_ev=0
+  rxq: cap=511 lim=511 spc=15 level=496 total_desc=0
+  txq: cap=511 lim=511 spc=511 level=0 pkts=0 oflow_pkts=0
+  txq: pio_buf_size=4096 tot_pkts=0 bytes=0
+pids: 1917246,1916628
+--------------------- sockets ------------------------------
+TCP 7:2040 lcl=192.168.1.100:6000 rmt=0.0.0.0:0 LISTEN
+  lock: 0 
+  rx_wake=00000000     tx_wake=00000000     flags: OS_BACKED 
+  ul_poll: 0 spin cycles 0 usec
+  uid=1000 s_flags: TCP_NODELAY REUSE BOUND PMTU_DO 
+  rcvbuf=131072 sndbuf=131072
+  rcvtimeo_ms=0 sndtimeo_ms=0 sigown=0 cmsg=
+  bindtodev=0(0,0x0:0) ttl=-1 BOUND_ADDR 
+  rx_errno=0 tx_errno=0 so_error=0 os_sock=0,TX
+  listenq: max=1024 n=1 new=0 buckets=0
+  acceptq: max=128 n=0 accepted=2
+  defer_accept=0
+------------------------------------------------------------
+TCP 7:2041 lcl=192.168.1.100:6002 rmt=192.168.1.100:34353 ESTABLISHED
+  lock: 0 
+  rx_wake=00000000     tx_wake=0000012e     flags: 
+  ul_poll: 0 spin cycles 0 usec
+  uid=1000 s_flags: TCP_NODELAY CONNECT_MUST_BIND PMTU_DO 
+  rcvbuf=132088 sndbuf=131072
+  rcvtimeo_ms=0 sndtimeo_ms=0 sigown=0 cmsg=
+  bindtodev=0(0,0x0:0) ttl=-1 BOUND_ADDR 
+  rx_errno=0 tx_errno=0 so_error=0 os_sock=0,TX
+  TX timestamping queue: q_pkts=0 reap=0 tot_pkts=0
+  tcpflags: TSO WSCL SACK ESTAB PASSIVE  local_peer: 2042
+  snd: up=6ed17c22 una-nxt-max=6ed17c61-6ed17c61-6ed37a26 enq=6ed17c61
+  snd: send=1234(2) send+pre=2 inflight=4096(3) wnd=130501 unused=130501
+  snd: cwnd=3320+0 used=0 ssthresh=262140 bytes_acked=18855 Open
+  snd: timed_seq 0 timed_ts 8fd916d
+  snd: sndbuf_pkts=118 Local(Old) if=65535 mtu=1712 intf_i=31 vlan=65535 encap=0 verinfo ffffffff-ffffffff
+  snd: limited rwnd=0 cwnd=0 nagle=7 more=0 app=301
+  rcv: nxt-max=af7fc1b8-af81c5b0 wnd adv=132088 cur=132088  FASTSTART FAST
+  rcv: isn=af7fc1b8 up=af7fc1b7 urg_data=0000 q=recv1
+  rcv: bytes=0 tot_pkts=0 rob_pkts=0 q_pkts=0+0 usr=0
+  eff_mss=1660 smss=1712 amss=1672  used_bufs=0 wscl s=2 r=2
+  srtt=00 rttvar=231 rto=924 zwins=0,0
+  curr_retrans=0 total_retrans=0 dupacks=0 congrecover=0
+  rtos=0 frecs=0 seqerr=0,0 ooo_pkts=0 ooo=0
+  tx: defer=0 nomac=0 warm=0 warm_aborted=0
+  tmpl: send_fast=0 send_slow=0 active=0
+  timers: 
+
+------------------------------------------------------------
+TCP 7:2042 lcl=192.168.1.100:34353 rmt=192.168.1.100:6002 ESTABLISHED
+  lock: 0 
+  rx_wake=0000012e(RQ) tx_wake=00000002(RQ) flags: OS_BACKED 
+  ul_poll: 0 spin cycles 0 usec
+  uid=1000 s_flags: TCP_NODELAY REUSE BOUND BOUND_ALIEN PMTU_DO 
+  rcvbuf=131824 sndbuf=131072
+  rcvtimeo_ms=0 sndtimeo_ms=0 sigown=0 cmsg=
+  bindtodev=0(0,0x0:0) ttl=-1 BOUND_ADDR 
+  rx_errno=0 tx_errno=0 so_error=0 os_sock=0,TX
+  TX timestamping queue: q_pkts=0 reap=0 tot_pkts=0
+  tcpflags: TSO WSCL SACK ESTAB  local_peer: 2041
+  snd: up=af7fc1b7 una-nxt-max=af7fc1b8-af7fc1b8-af81c5b0 enq=af7fc1b8
+  snd: send=0(0) send+pre=0 inflight=0(0) wnd=132088 unused=132088
+  snd: cwnd=3320+0 used=0 ssthresh=262140 bytes_acked=0 Open
+  snd: timed_seq af7fc1b7 timed_ts 8fd916d
+  snd: sndbuf_pkts=118 Local(Valid) if=0 mtu=0 intf_i=31 vlan=0 encap=0 verinfo 300-2
+  snd: limited rwnd=0 cwnd=0 nagle=0 more=0 app=1
+  rcv: nxt-max=6ed17c61-6ed37a26 wnd adv=130501 cur=131824  FASTSTART FAST
+  rcv: isn=6ed132ba up=ffffffff urg_data=0000 q=recv1
+  rcv: bytes=18855 tot_pkts=12e rob_pkts=0 q_pkts=2+0 usr=0
+  eff_mss=1660 smss=1672 amss=1712  used_bufs=2 wscl s=2 r=2
+  srtt=00 rttvar=231 rto=924 zwins=0,0
+  curr_retrans=1 total_retrans=4 dupacks=2 congrecover=0
+  rtos=0 frecs=0 seqerr=0,0 ooo_pkts=3 ooo=0
+  tx: defer=0 nomac=0 warm=0 warm_aborted=0
+  tmpl: send_fast=0 send_slow=0 active=0
+  timers: 
+
+------------------------------------------------------------
+AUXBUFS 7:2046 
+------------------------------------------------------------
+-------------------- ci_netif_stats: 7 ---------------------
+k_polls: 3491
+u_polls: 606
+rx_evs: 0
+tx_evs: 0
+interrupts: 2
+pio_pkts: 0
+retransmits: 4
+-------------------- more_stats: 7 -------------------------
+TCP_CLOSED: 0
+TCP_LISTEN: 1
+TCP_ESTABLISHED: 2
+TCP_STATE_FREE: 2043
+TCP_STATE_UDP: 0
+TCP_STATE_AUXBUF: 1
+-------------------- ci_tcp_stats: 7 -----------------------
+tcp_active_opens: 2
+tcp_passive_opens: 2
+tcp_estab_resets: 0
+tcp_curr_estab: 2
+tcp_in_segs: 606
+tcp_out_segs: 606
+tcp_retran_segs: 4
+tcp_out_rsts: 0
+-------------------- ci_udp_stats: 7 -----------------------
+udp_in_dgrams: 0
+udp_out_dgrams: 0
+--------------------- config opts --------------------------
+                        NDEBUG: 1
+                    EF_TX_PUSH: 1
+                 EF_INT_DRIVEN: 1
+                      EF_CTPIO: 1
+                  EF_SPIN_USEC: 0

@@ -26,7 +26,9 @@ src/tui.o: src/tui.cpp src/tui.hpp src/collector.hpp src/parser.hpp src/model.hp
 
 test: $(BIN)
 	./$(BIN) --self-test --file testdata/lots.sample
+	./$(BIN) --self-test --file testdata/lots.tcp.sample
 	./$(BIN) --once --file testdata/lots.sample
+	./$(BIN) --once --file testdata/lots.tcp.sample
 
 install: $(BIN)
 	install -Dm755 $(BIN) $(DESTDIR)$(PREFIX)/bin/$(BIN)

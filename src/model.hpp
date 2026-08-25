@@ -41,12 +41,44 @@ struct SocketInfo {
   std::string rmt;
   std::string state;
   std::string flags;
+  std::string tcpflags;
+  std::string cong;
   uint64_t rcv_q_pkts = 0;
   uint64_t rcv_tot_pkts = 0;
   uint64_t rcv_oflow_drop = 0;
   uint64_t rcv_mem_drop = 0;
   uint64_t snd_ul = 0;
   uint64_t snd_os = 0;
+  // TCP (onload dumps tot_pkts as hex; rcv_bytes is decimal)
+  uint64_t rcv_bytes = 0;
+  uint64_t rcv_usr = 0;
+  uint64_t rob_pkts = 0;
+  uint64_t snd_send = 0;
+  uint64_t snd_send_pkts = 0;
+  uint64_t inflight = 0;
+  uint64_t inflight_pkts = 0;
+  uint64_t snd_wnd = 0;
+  uint64_t cwnd = 0;
+  uint64_t ssthresh = 0;
+  uint64_t bytes_acked = 0;
+  uint64_t eff_mss = 0;
+  uint64_t srtt = 0;
+  uint64_t rttvar = 0;
+  uint64_t rto = 0;
+  uint64_t curr_retrans = 0;
+  uint64_t total_retrans = 0;
+  uint64_t dupacks = 0;
+  uint64_t rtos = 0;
+  uint64_t ooo_pkts = 0;
+  uint64_t nagle = 0;  // tx_stop_nagle from "snd: limited ... nagle="
+  uint64_t rcvbuf = 0;
+  uint64_t sndbuf = 0;
+  int local_peer = -1;
+  uint64_t listenq_n = 0;
+  uint64_t listenq_max = 0;
+  uint64_t acceptq_n = 0;
+  uint64_t acceptq_max = 0;
+  uint64_t accepted = 0;
 };
 
 struct PktBufs {

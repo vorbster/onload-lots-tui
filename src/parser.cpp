@@ -32,6 +32,13 @@ bool looks_hex(const std::string& s) {
   return digit && hexalpha;
 }
 
+uint64_t parse_u64_base(const std::string& raw, int base) {
+  if (raw.empty() || raw[0] == '-') return 0;
+  char* end = nullptr;
+  unsigned long long v = std::strtoull(raw.c_str(), &end, base);
+  return static_cast<uint64_t>(v);
+}
+
 uint64_t parse_u64(const std::string& raw) {
   if (raw.empty() || raw[0] == '-') return 0;
   std::string s = raw;
@@ -42,9 +49,22 @@ uint64_t parse_u64(const std::string& raw) {
   } else if (looks_hex(s)) {
     base = 16;
   }
-  char* end = nullptr;
-  unsigned long long v = std::strtoull(s.c_str(), &end, base);
-  return static_cast<uint64_t>(v);
+  return parse_u64_base(s, base);
+}
+
+// "2+0" -> 2, "2+3" -> 5 (recv1+recv2, cwnd+extra uses first term only via parse_u64)
+uint64_t parse_plus_sum(const std::string& raw) {
+  size_t plus = raw.find('+');
+  if (plus == std::string::npos) return parse_u64(raw);
+  return parse_u64(raw.substr(0, plus)) + parse_u64(raw.substr(plus + 1));
+}
+
+// "123(4)" -> n=123, paren=4
+void parse_n_paren(const std::string& raw, uint64_t& n, uint64_t& paren) {
+  n = parse_u64(raw);
+  paren = 0;
+  size_t p = raw.find('(');
+  if (p != std::string::npos) paren = parse_u64(raw.substr(p + 1));
 }
 
 void for_each_kv(const std::string& line,
@@ -289,19 +309,102 @@ DumpSnapshot parse_lots(const std::string& text) {
       }
 
       if (cur_sock) {
-        if (k == "q_pkts") cur_sock->rcv_q_pkts = v;
-        if (k == "tot_pkts") cur_sock->rcv_tot_pkts = v;
-        if (k == "oflow_drop") cur_sock->rcv_oflow_drop = v;
-        if (k == "mem_drop") cur_sock->rcv_mem_drop = v;
-        if (k == "ul") cur_sock->snd_ul = v;
-        if (k == "os" && line.find("snd:") != std::string::npos)
-          cur_sock->snd_os = v;
+        const bool rcv_line = line.find("rcv:") != std::string::npos;
+        const bool snd_line = line.find("snd:") != std::string::npos;
+        const bool ts_queue = line.find("timestamping queue") != std::string::npos;
+        const bool limited = line.find("limited") != std::string::npos;
+        const bool listenq = line.find("listenq:") != std::string::npos;
+        const bool acceptq = line.find("acceptq:") != std::string::npos;
+        const bool tcp = cur_sock->proto == "TCP";
+
+        if (ts_queue) return;
+
+        if (k == "rcvbuf") cur_sock->rcvbuf = v;
+        if (k == "sndbuf") cur_sock->sndbuf = v;
+
+        if (rcv_line) {
+          if (k == "q_pkts") cur_sock->rcv_q_pkts = parse_plus_sum(rawv);
+          if (k == "tot_pkts")
+            cur_sock->rcv_tot_pkts =
+                tcp ? parse_u64_base(rawv, 16) : parse_u64(rawv);
+          if (k == "bytes") cur_sock->rcv_bytes = v;
+          if (k == "usr") cur_sock->rcv_usr = v;
+          if (k == "rob_pkts") cur_sock->rob_pkts = v;
+          if (k == "oflow_drop") cur_sock->rcv_oflow_drop = v;
+          if (k == "mem_drop") cur_sock->rcv_mem_drop = v;
+        }
+        if (snd_line && limited) {
+          if (k == "nagle") cur_sock->nagle = v;
+        }
+        if (snd_line && !limited) {
+          if (k == "ul") cur_sock->snd_ul = v;
+          if (k == "os") cur_sock->snd_os = v;
+          if (k == "send")
+            parse_n_paren(rawv, cur_sock->snd_send, cur_sock->snd_send_pkts);
+          if (k == "inflight")
+            parse_n_paren(rawv, cur_sock->inflight, cur_sock->inflight_pkts);
+          if (k == "wnd") cur_sock->snd_wnd = v;
+          if (k == "cwnd" && line.find("ssthresh=") != std::string::npos)
+            cur_sock->cwnd = parse_u64(rawv);  // "3320+0" -> 3320
+          if (k == "ssthresh") cur_sock->ssthresh = v;
+          if (k == "bytes_acked") cur_sock->bytes_acked = v;
+        }
+        if (k == "eff_mss") cur_sock->eff_mss = v;
+        if (k == "srtt") cur_sock->srtt = v;
+        if (k == "rttvar") cur_sock->rttvar = v;
+        if (k == "rto" && line.find("srtt=") != std::string::npos)
+          cur_sock->rto = v;
+        if (k == "curr_retrans") cur_sock->curr_retrans = v;
+        if (k == "total_retrans") cur_sock->total_retrans = v;
+        if (k == "dupacks") cur_sock->dupacks = v;
+        if (k == "rtos" && line.find("frecs=") != std::string::npos)
+          cur_sock->rtos = v;
+        if (k == "ooo_pkts") cur_sock->ooo_pkts = v;
+        if (listenq) {
+          if (k == "n") cur_sock->listenq_n = v;
+          if (k == "max") cur_sock->listenq_max = v;
+        }
+        if (acceptq) {
+          if (k == "n") cur_sock->acceptq_n = v;
+          if (k == "max") cur_sock->acceptq_max = v;
+          if (k == "accepted") cur_sock->accepted = v;
+        }
       }
     });
 
-    if (cur_sock && line.find("flags:") != std::string::npos) {
-      auto pos = line.find("flags:");
-      cur_sock->flags = trim(line.substr(pos + 6));
+    if (cur_sock) {
+      // Waitable dump: "flags: OS_BACKED" on the rx_wake line only.
+      // Do not match s_flags: / tcpflags: / udpflags:.
+      if (line.find("rx_wake=") != std::string::npos) {
+        auto pos = line.find("flags:");
+        if (pos != std::string::npos)
+          cur_sock->flags = trim(line.substr(pos + 6));
+      }
+      auto tpos = line.find("tcpflags:");
+      if (tpos != std::string::npos) {
+        std::string rest = trim(line.substr(tpos + 9));
+        auto lp = rest.find("local_peer:");
+        if (lp != std::string::npos) {
+          cur_sock->tcpflags = trim(rest.substr(0, lp));
+          cur_sock->local_peer =
+              static_cast<int>(parse_u64(trim(rest.substr(lp + 11))));
+        } else {
+          cur_sock->tcpflags = rest;
+        }
+      }
+      if (line.find("snd:") != std::string::npos &&
+          line.find("ssthresh=") != std::string::npos) {
+        // "... bytes_acked=0 Open"
+        size_t i = line.size();
+        while (i > 0 && std::isspace(static_cast<unsigned char>(line[i - 1])))
+          --i;
+        size_t j = i;
+        while (j > 0 && !std::isspace(static_cast<unsigned char>(line[j - 1])))
+          --j;
+        std::string tok = line.substr(j, i - j);
+        if (!tok.empty() && tok.find('=') == std::string::npos)
+          cur_sock->cong = tok;
+      }
     }
   }
 

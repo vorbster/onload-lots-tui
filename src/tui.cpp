@@ -41,6 +41,8 @@ enum Color {
   C_HEAD,
   C_BOX,
   C_ACCENT,
+  C_SEARCH,
+  C_SEARCH_CUR,
 };
 
 const char* kFeatured[] = {
@@ -53,6 +55,10 @@ const char* kFeatured[] = {
 bool g_utf8 = true;
 int g_xoff = 0;
 int g_content_w = 0;
+int g_emit_vy = -1;
+int g_current_hit_vy = -1;
+std::string g_search;
+std::vector<int>* g_hits = nullptr;
 
 const char* blk_full() { return g_utf8 ? "█" : "#"; }
 const char* blk_empty() { return g_utf8 ? "░" : "-"; }
@@ -99,26 +105,91 @@ void note_width(int x) {
   if (x > g_content_w) g_content_w = x;
 }
 
+size_t icase_find(const std::string& hay, const std::string& needle,
+                  size_t from = 0) {
+  if (needle.empty() || from > hay.size()) return std::string::npos;
+  const size_t n = needle.size();
+  if (n > hay.size() - from) return std::string::npos;
+  for (size_t i = from; i + n <= hay.size(); ++i) {
+    bool ok = true;
+    for (size_t j = 0; j < n; ++j) {
+      unsigned char a = static_cast<unsigned char>(hay[i + j]);
+      unsigned char b = static_cast<unsigned char>(needle[j]);
+      if (std::tolower(a) != std::tolower(b)) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return i;
+  }
+  return std::string::npos;
+}
+
+bool icase_has(const std::string& hay, const std::string& needle) {
+  return icase_find(hay, needle) != std::string::npos;
+}
+
 void put(int y, int x, const std::string& s, int color = 0, int attr = 0) {
   int rows, cols;
   getmaxyx(stdscr, rows, cols);
   note_width(x + display_cols(s));
-  x -= g_xoff;
-  if (y < 0 || y >= rows || cols <= 0 || x >= cols) return;
-  const char* p = s.c_str();
-  int n = static_cast<int>(s.size());
-  if (x < 0) {
-    size_t off = skip_cols(s, -x);
-    if (off >= s.size()) return;
-    p = s.c_str() + off;
-    n = static_cast<int>(s.size() - off);
-    x = 0;
+  if (g_emit_vy >= 0 && !g_search.empty() && icase_has(s, g_search)) {
+    if (g_hits && (g_hits->empty() || g_hits->back() != g_emit_vy))
+      g_hits->push_back(g_emit_vy);
   }
-  if (color) attron(COLOR_PAIR(color));
-  if (attr) attron(attr);
-  mvaddnstr(y, x, p, std::min(n, cols - x));
-  if (attr) attroff(attr);
-  if (color) attroff(COLOR_PAIR(color));
+  int orig_x = x;
+  x -= g_xoff;
+  if (y < 0 || y >= rows || cols <= 0) return;
+  if (x < cols) {
+    const char* p = s.c_str();
+    int n = static_cast<int>(s.size());
+    int dx = x;
+    if (dx < 0) {
+      size_t off = skip_cols(s, -dx);
+      if (off < s.size()) {
+        p = s.c_str() + off;
+        n = static_cast<int>(s.size() - off);
+        dx = 0;
+      } else {
+        n = 0;
+      }
+    }
+    if (n > 0) {
+      if (color) attron(COLOR_PAIR(color));
+      if (attr) attron(attr);
+      mvaddnstr(y, dx, p, std::min(n, cols - dx));
+      if (attr) attroff(attr);
+      if (color) attroff(COLOR_PAIR(color));
+    }
+  }
+  if (g_emit_vy < 0 || g_search.empty()) return;
+  int pair = (g_emit_vy == g_current_hit_vy) ? C_SEARCH_CUR : C_SEARCH;
+  size_t pos = 0;
+  while ((pos = icase_find(s, g_search, pos)) != std::string::npos) {
+    int hx = orig_x + display_cols(s.substr(0, pos)) - g_xoff;
+    std::string piece = s.substr(pos, g_search.size());
+    int hw = display_cols(piece);
+    if (hx < cols && hx + hw > 0) {
+      int dx = hx;
+      const char* p = piece.c_str();
+      int n = static_cast<int>(piece.size());
+      if (dx < 0) {
+        size_t off = skip_cols(piece, -dx);
+        if (off >= piece.size()) {
+          pos += g_search.size();
+          continue;
+        }
+        p = piece.c_str() + off;
+        n = static_cast<int>(piece.size() - off);
+        dx = 0;
+      }
+      attron(COLOR_PAIR(pair) | A_BOLD);
+      mvaddnstr(y, dx, p, std::min(n, cols - dx));
+      attroff(COLOR_PAIR(pair) | A_BOLD);
+      (void)hw;
+    }
+    pos += std::max<size_t>(g_search.size(), 1);
+  }
 }
 
 void hline_row(int y, int x, int n, int color = C_BOX) {
@@ -214,10 +285,25 @@ struct App {
   bool paused = false;
   bool hide_zero = true;
   int sort_mode = 0;  // 0 rate, 1 name, 2 value
-  bool prompting = false;
+  enum class Prompt { None, File, Search };
+  Prompt prompt = Prompt::None;
   std::string prompt_path;
   int prompt_cur = 0;
+  std::string search;
+  std::string search_buf;
+  std::string search_saved;
+  std::vector<int> search_hits;
+  int search_hit = 0;
+  bool search_jump = false;
   std::string last_error;
+
+  std::string needle() const {
+    return prompt == Prompt::Search ? search_buf : search;
+  }
+
+  std::string& edit_buf() {
+    return prompt == Prompt::Search ? search_buf : prompt_path;
+  }
 
   const DumpSnapshot* latest() const { return hist.latest(); }
 
@@ -280,9 +366,33 @@ struct App {
   }
 
   void begin_load_prompt() {
-    prompting = true;
+    prompt = Prompt::File;
     prompt_path = cfg.file;
     prompt_cur = static_cast<int>(prompt_path.size());
+  }
+
+  void begin_search_prompt() {
+    prompt = Prompt::Search;
+    search_saved = search;
+    search_buf = search;
+    prompt_cur = static_cast<int>(search_buf.size());
+    search_jump = true;
+  }
+
+  void next_match(int dir) {
+    std::string q = needle();
+    if (q.empty()) {
+      last_error = "no search — press /";
+      return;
+    }
+    if (search_hits.empty()) {
+      last_error = "no match";
+      return;
+    }
+    int n = static_cast<int>(search_hits.size());
+    search_hit = (search_hit + dir % n + n) % n;
+    search_jump = true;
+    last_error.clear();
   }
 
   void apply_lots_source(std::string path) {
@@ -341,6 +451,8 @@ struct App {
     init_pair(C_HEAD, COLOR_WHITE, -1);
     init_pair(C_BOX, COLOR_CYAN, -1);
     init_pair(C_ACCENT, COLOR_WHITE, -1);
+    init_pair(C_SEARCH, COLOR_BLACK, COLOR_YELLOW);
+    init_pair(C_SEARCH_CUR, COLOR_BLACK, COLOR_GREEN);
   }
 
   void draw() {
@@ -359,9 +471,19 @@ struct App {
 
     auto emit = [&](auto fn) {
       int y = body_top + vy - scroll;
-      if (y >= body_top && y < body_bot) fn(y);
+      g_emit_vy = vy;
+      fn(y);
       vy++;
     };
+
+    std::vector<int> collected;
+    g_hits = &collected;
+    g_search = needle();
+    if (!search_hits.empty() && search_hit >= 0 &&
+        search_hit < static_cast<int>(search_hits.size()))
+      g_current_hit_vy = search_hits[static_cast<size_t>(search_hit)];
+    else
+      g_current_hit_vy = -1;
 
     g_content_w = 0;
     g_xoff = col_scroll;
@@ -377,9 +499,22 @@ struct App {
       draw_detail(emit, cols);
     }
     g_xoff = 0;
+    g_emit_vy = -1;
+    g_hits = nullptr;
+    search_hits = std::move(collected);
+    if (search_hits.empty())
+      search_hit = 0;
+    else if (search_hit >= static_cast<int>(search_hits.size()))
+      search_hit = 0;
 
     max_scroll = std::max(0, vy - (body_bot - body_top));
     scroll = clampi(scroll, 0, max_scroll);
+    if (search_jump && !search_hits.empty()) {
+      int hit_vy = search_hits[static_cast<size_t>(search_hit)];
+      if (hit_vy < scroll || hit_vy >= scroll + page_rows)
+        scroll = clampi(hit_vy, 0, max_scroll);
+      search_jump = false;
+    }
     max_hscroll = std::max(0, g_content_w - cols);
     col_scroll = clampi(col_scroll, 0, max_hscroll);
     draw_footer(rows, cols);
@@ -453,12 +588,22 @@ struct App {
   }
 
   void draw_footer(int rows, int cols) {
-    if (prompting) {
-      const char* label = " lots file (empty=live): ";
+    if (prompt != Prompt::None) {
+      const char* label = prompt == Prompt::Search
+                              ? "/"
+                              : " lots file (empty=live): ";
       std::string fill(static_cast<size_t>(std::max(cols, 0)), ' ');
       attron(COLOR_PAIR(C_FOOT));
       mvaddnstr(rows - 1, 0, fill.c_str(), cols);
-      std::string shown = std::string(label) + prompt_path;
+      std::string shown = std::string(label) + edit_buf();
+      if (prompt == Prompt::Search && !search_hits.empty()) {
+        char cnt[40];
+        std::snprintf(cnt, sizeof(cnt), "   %d/%d", search_hit + 1,
+                      static_cast<int>(search_hits.size()));
+        shown += cnt;
+      } else if (prompt == Prompt::Search && !needle().empty()) {
+        shown += "   0 matches";
+      }
       mvaddnstr(rows - 1, 0, shown.c_str(), cols);
       int cx = static_cast<int>(std::strlen(label)) + prompt_cur;
       if (cx >= cols) cx = cols - 1;
@@ -469,11 +614,21 @@ struct App {
       return;
     }
     curs_set(0);
-    std::string help =
-        " q quit  f load  hjkl scroll  g/G top/bot  ^U/^D page  "
-        "tab stack  o/s/d views  Enter gauges  ? help";
-    if (view == View::Help)
-      help = " hjkl g/G ^U/^D scroll   ?/Esc close help   q quit ";
+    std::string help;
+    if (view == View::Help) {
+      help = " hjkl g/G ^U/^D scroll  / search  n/N  ?/Esc close  q quit ";
+    } else if (!search.empty()) {
+      char buf[128];
+      std::snprintf(buf, sizeof(buf), " /%s  %d/%d  n/N next  Esc clear  ",
+                    search.c_str(),
+                    search_hits.empty() ? 0 : search_hit + 1,
+                    static_cast<int>(search_hits.size()));
+      help = buf;
+    } else {
+      help =
+          " q quit  / search  f load  hjkl g/G scroll  "
+          "tab stack  o/s/d views  ? help";
+    }
     attron(COLOR_PAIR(C_FOOT));
     mvaddnstr(rows - 1, 0,
               std::string(static_cast<size_t>(std::max(cols, 0)), ' ').c_str(),
@@ -505,12 +660,32 @@ struct App {
     });
     emit([&](int y) { (void)y; });
 
+    auto rx_rate = [&](int id) {
+      return std::max({hist.rate(id, "rx_evs"), hist.rate(id, "udp_in_dgrams"),
+                       hist.rate(id, "tcp_in_segs")});
+    };
+    auto tx_rate = [&](int id) {
+      return std::max({hist.rate(id, "tx_evs"), hist.rate(id, "udp_out_dgrams"),
+                       hist.rate(id, "tcp_out_segs")});
+    };
+    auto best_stat = [&](int id, const char* a, const char* b, const char* c) {
+      const char* names[] = {a, b, c};
+      const char* best = a;
+      double m = -1;
+      for (const char* n : names) {
+        double r = hist.rate(id, n);
+        if (r > m) {
+          m = r;
+          best = n;
+        }
+      }
+      return best;
+    };
+
     double max_rx = 0, max_tx = 0;
     for (const auto& s : d->stacks) {
-      max_rx = std::max(max_rx, hist.rate(s.id, "rx_evs"));
-      max_tx = std::max(max_tx, hist.rate(s.id, "tx_evs"));
-      max_rx = std::max(max_rx, hist.rate(s.id, "udp_in_dgrams"));
-      max_tx = std::max(max_tx, hist.rate(s.id, "udp_out_dgrams"));
+      max_rx = std::max(max_rx, rx_rate(s.id));
+      max_tx = std::max(max_tx, tx_rate(s.id));
     }
     double max_both = std::max(1e-6, std::max(max_rx, max_tx));
 
@@ -518,10 +693,8 @@ struct App {
       const auto& s = d->stacks[i];
       bool sel = static_cast<int>(i) == stack_idx;
       double pu = pkt_util(s.pkt);
-      double rxr = std::max(hist.rate(s.id, "rx_evs"),
-                            hist.rate(s.id, "udp_in_dgrams"));
-      double txr = std::max(hist.rate(s.id, "tx_evs"),
-                            hist.rate(s.id, "udp_out_dgrams"));
+      double rxr = rx_rate(s.id);
+      double txr = tx_rate(s.id);
       uint64_t drops = 0;
       for (const auto& kv : s.stats)
         if (is_problem_stat(kv.first)) drops += kv.second;
@@ -567,8 +740,12 @@ struct App {
       });
 
       emit([&](int y) {
-        auto rxsp = sparkline(hist.series(s.id, "rx_evs", 32), 16);
-        auto txsp = sparkline(hist.series(s.id, "tx_evs", 32), 16);
+        const char* rxn =
+            best_stat(s.id, "rx_evs", "udp_in_dgrams", "tcp_in_segs");
+        const char* txn =
+            best_stat(s.id, "tx_evs", "udp_out_dgrams", "tcp_out_segs");
+        auto rxsp = sparkline(hist.series(s.id, rxn, 32), 16);
+        auto txsp = sparkline(hist.series(s.id, txn, 32), 16);
         put(y, 2, "rx ", C_DIM);
         put(y, 5, rxsp, C_SPARK);
         put(y, 22, " tx ", C_DIM);
@@ -796,30 +973,93 @@ struct App {
     emit([&](int y) {
       put(y, 1,
           "proto  id     local                  remote                 "
-          "rcv        snd",
+          "state          rcv              snd",
           C_DIM);
     });
     if (s->sockets.empty()) {
       emit([&](int y) { put(y, 3, "(none)", C_DIM); });
     }
     for (const auto& sk : s->sockets) {
+      bool tcp = sk.proto == "TCP";
+      int col = tcp ? C_TCP : C_UDP;
+      if (sk.curr_retrans || sk.total_retrans || sk.rcv_oflow_drop ||
+          sk.rcv_mem_drop)
+        col = C_ERR;
       emit([&](int y) {
-        int col = sk.proto == "TCP" ? C_TCP : C_UDP;
-        char buf[256];
-        std::snprintf(buf, sizeof(buf), "%-4s  %-6d %-22s %-22s %6s q=%llu  %6s",
+        std::string st = sk.state;
+        if (st == "UDP") st.clear();
+        char rcv[48];
+        char snd[48];
+        if (tcp && sk.state == "LISTEN") {
+          std::snprintf(rcv, sizeof(rcv), "listenq %llu/%llu",
+                        static_cast<unsigned long long>(sk.listenq_n),
+                        static_cast<unsigned long long>(sk.listenq_max));
+          std::snprintf(snd, sizeof(snd), "acceptq %llu/%llu acc=%llu",
+                        static_cast<unsigned long long>(sk.acceptq_n),
+                        static_cast<unsigned long long>(sk.acceptq_max),
+                        static_cast<unsigned long long>(sk.accepted));
+        } else if (tcp) {
+          std::snprintf(rcv, sizeof(rcv), "%sB q=%llu",
+                        format_count(sk.rcv_bytes).c_str(),
+                        static_cast<unsigned long long>(sk.rcv_q_pkts));
+          std::snprintf(snd, sizeof(snd), "send=%s infl=%s",
+                        format_count(sk.snd_send).c_str(),
+                        format_count(sk.inflight).c_str());
+        } else {
+          std::snprintf(rcv, sizeof(rcv), "%s q=%llu",
+                        format_count(sk.rcv_tot_pkts).c_str(),
+                        static_cast<unsigned long long>(sk.rcv_q_pkts));
+          std::snprintf(snd, sizeof(snd), "%s", format_count(sk.snd_ul).c_str());
+        }
+        char buf[320];
+        std::snprintf(buf, sizeof(buf),
+                      "%-4s  %-6d %-22s %-22s %-14s %-16s %s",
                       sk.proto.c_str(), sk.sock_id, sk.lcl.c_str(),
-                      sk.rmt.c_str(), format_count(sk.rcv_tot_pkts).c_str(),
-                      static_cast<unsigned long long>(sk.rcv_q_pkts),
-                      format_count(sk.snd_ul).c_str());
+                      sk.rmt.c_str(), st.c_str(), rcv, snd);
         put(y, 1, buf, col);
         if (sk.rcv_oflow_drop || sk.rcv_mem_drop) {
           char d[40];
           std::snprintf(d, sizeof(d), "  DROP oflow=%llu mem=%llu",
                         static_cast<unsigned long long>(sk.rcv_oflow_drop),
                         static_cast<unsigned long long>(sk.rcv_mem_drop));
-          put(y, std::min(cols - 28, 90), d, C_ERR);
+          put(y, std::min(cols - 28, 110), d, C_ERR);
         }
       });
+      if (tcp && sk.state != "LISTEN") {
+        emit([&](int y) {
+          char buf[384];
+          std::snprintf(
+              buf, sizeof(buf),
+              "         pkts %s  cwnd %s %s  ssthresh %s  mss %s  rto %s  "
+              "retrans %s/%s  dupack %s  ooo %s  nagle %s",
+              format_count(sk.rcv_tot_pkts).c_str(),
+              format_count(sk.cwnd).c_str(),
+              sk.cong.empty() ? "" : sk.cong.c_str(),
+              format_count(sk.ssthresh).c_str(),
+              format_count(sk.eff_mss).c_str(), format_count(sk.rto).c_str(),
+              format_count(sk.curr_retrans).c_str(),
+              format_count(sk.total_retrans).c_str(),
+              format_count(sk.dupacks).c_str(),
+              format_count(sk.ooo_pkts).c_str(),
+              format_count(sk.nagle).c_str());
+          int dcol = (sk.curr_retrans || sk.total_retrans || sk.ooo_pkts)
+                         ? C_ERR
+                         : C_DIM;
+          put(y, 1, buf, dcol);
+        });
+        if (!sk.tcpflags.empty() || sk.local_peer >= 0) {
+          emit([&](int y) {
+            char buf[256];
+            if (sk.local_peer >= 0)
+              std::snprintf(buf, sizeof(buf), "         tcpflags %s  peer %d",
+                            sk.tcpflags.c_str(), sk.local_peer);
+            else
+              std::snprintf(buf, sizeof(buf), "         tcpflags %s",
+                            sk.tcpflags.c_str());
+            put(y, 1, buf, C_DIM);
+          });
+        }
+      }
     }
   }
 
@@ -836,7 +1076,7 @@ struct App {
       char buf[128];
       std::snprintf(buf, sizeof(buf),
                     "all counters  stack #%d  sort=%s  zeros %s  (z toggle, "
-                    "/ cycle sort)",
+                    "t cycle sort, / search)",
                     s->id, sm, hide_zero ? "hidden" : "shown");
       put(y, 1, buf, C_TITLE, A_BOLD);
     });
@@ -875,6 +1115,16 @@ struct App {
       });
     }
 
+    std::string q = needle();
+    if (!q.empty()) {
+      rows.erase(std::remove_if(rows.begin(), rows.end(),
+                                [&](const Row& r) {
+                                  return !icase_has(r.name, q) &&
+                                         !icase_has(r.section, q);
+                                }),
+                 rows.end());
+    }
+
     int spark_w = clampi(cols - 72, 8, 32);
     for (const auto& r : rows) {
       emit([&](int y) {
@@ -898,7 +1148,12 @@ struct App {
       });
     }
     if (rows.empty()) {
-      emit([&](int y) { put(y, 3, "(all zeros hidden — press z)", C_DIM); });
+      emit([&](int y) {
+        if (!q.empty())
+          put(y, 3, "no matches — Esc clears search", C_DIM);
+        else
+          put(y, 3, "(all zeros hidden — press z)", C_DIM);
+      });
     }
   }
 
@@ -931,14 +1186,17 @@ struct App {
         "  q            quit",
         "  Esc          quit (or close help / cancel load)",
         "  f            load a lots dump file  (empty path = live)",
-        "  Tab, n       next stack",
+        "  Tab          next stack",
         "  Shift-Tab, p previous stack",
         "  o            overview (all stacks as cards)",
         "  Enter        gauge / detail view for the selected stack",
         "  s            all statistics (scrollable)",
         "  d            raw lots dump",
         "  z            show / hide zero counters",
-        "  /            cycle sort (rate, name, value)",
+        "  t            cycle sort (rate, name, value)",
+        "  /            search (case-insensitive)",
+        "  n / N        next / previous match",
+        "  Esc          clear search (or quit if none)",
         "  space        pause / resume sampling",
         "  r            sample now",
         "  + / -        faster / slower interval",
@@ -1005,36 +1263,55 @@ struct App {
     }
   }
 
+  void note_search_edit() {
+    if (prompt == Prompt::Search) {
+      search_hit = 0;
+      search_jump = true;
+    }
+  }
+
   bool handle_prompt_key(int ch) {
+    std::string& buf = edit_buf();
     auto clamp_cur = [&] {
-      prompt_cur = clampi(prompt_cur, 0, static_cast<int>(prompt_path.size()));
+      prompt_cur = clampi(prompt_cur, 0, static_cast<int>(buf.size()));
     };
     switch (ch) {
       case 27:
-        prompting = false;
+        if (prompt == Prompt::Search) search = search_saved;
+        prompt = Prompt::None;
         return true;
       case '\n':
       case KEY_ENTER:
-        prompting = false;
-        apply_lots_source(prompt_path);
+        if (prompt == Prompt::Search) {
+          search = search_buf;
+          search_jump = true;
+          prompt = Prompt::None;
+          if (search.empty()) last_error.clear();
+        } else {
+          prompt = Prompt::None;
+          apply_lots_source(prompt_path);
+        }
         return true;
       case KEY_BACKSPACE:
       case 127:
       case 8:
         if (prompt_cur > 0) {
-          prompt_path.erase(static_cast<size_t>(prompt_cur - 1), 1);
+          buf.erase(static_cast<size_t>(prompt_cur - 1), 1);
           --prompt_cur;
+          note_search_edit();
         }
         return true;
       case KEY_DC:
-        if (prompt_cur < static_cast<int>(prompt_path.size()))
-          prompt_path.erase(static_cast<size_t>(prompt_cur), 1);
+        if (prompt_cur < static_cast<int>(buf.size())) {
+          buf.erase(static_cast<size_t>(prompt_cur), 1);
+          note_search_edit();
+        }
         return true;
       case KEY_LEFT:
         if (prompt_cur > 0) --prompt_cur;
         return true;
       case KEY_RIGHT:
-        if (prompt_cur < static_cast<int>(prompt_path.size())) ++prompt_cur;
+        if (prompt_cur < static_cast<int>(buf.size())) ++prompt_cur;
         return true;
       case KEY_HOME:
       case 1:  // Ctrl-A
@@ -1042,39 +1319,62 @@ struct App {
         return true;
       case KEY_END:
       case 5:  // Ctrl-E
-        prompt_cur = static_cast<int>(prompt_path.size());
+        prompt_cur = static_cast<int>(buf.size());
         return true;
       case 21:  // Ctrl-U  clear (readline/vim cmdline)
-        prompt_path.clear();
+        buf.clear();
         prompt_cur = 0;
+        note_search_edit();
         return true;
       case 23:  // Ctrl-W  delete word
         while (prompt_cur > 0 &&
                std::isspace(static_cast<unsigned char>(
-                   prompt_path[static_cast<size_t>(prompt_cur - 1)]))) {
-          prompt_path.erase(static_cast<size_t>(prompt_cur - 1), 1);
+                   buf[static_cast<size_t>(prompt_cur - 1)]))) {
+          buf.erase(static_cast<size_t>(prompt_cur - 1), 1);
           --prompt_cur;
         }
         while (prompt_cur > 0 &&
                !std::isspace(static_cast<unsigned char>(
-                   prompt_path[static_cast<size_t>(prompt_cur - 1)]))) {
-          prompt_path.erase(static_cast<size_t>(prompt_cur - 1), 1);
+                   buf[static_cast<size_t>(prompt_cur - 1)]))) {
+          buf.erase(static_cast<size_t>(prompt_cur - 1), 1);
           --prompt_cur;
         }
+        note_search_edit();
         return true;
       default:
         if (ch >= 32 && ch < 127) {
-          prompt_path.insert(prompt_path.begin() + prompt_cur,
-                             static_cast<char>(ch));
+          buf.insert(buf.begin() + prompt_cur, static_cast<char>(ch));
           ++prompt_cur;
           clamp_cur();
+          note_search_edit();
         }
         return true;
     }
   }
 
   bool handle_key(int ch) {
-    if (prompting) return handle_prompt_key(ch);
+    if (prompt != Prompt::None) return handle_prompt_key(ch);
+
+    if (ch == '/') {
+      begin_search_prompt();
+      return true;
+    }
+    if (ch == 'n') {
+      next_match(1);
+      return true;
+    }
+    if (ch == 'N') {
+      next_match(-1);
+      return true;
+    }
+    if (ch == 27 && !search.empty()) {
+      search.clear();
+      search_buf.clear();
+      search_hits.clear();
+      search_hit = 0;
+      last_error.clear();
+      return true;
+    }
 
     if (handle_scroll(ch)) return true;
 
@@ -1138,7 +1438,7 @@ struct App {
       case 'Z':
         hide_zero = !hide_zero;
         break;
-      case '/':
+      case 't':
         sort_mode = (sort_mode + 1) % 3;
         break;
       case '+':
@@ -1150,8 +1450,6 @@ struct App {
         cfg.interval_sec = std::min(10.0, cfg.interval_sec + 0.2);
         break;
       case '\t':
-      case 'n':
-      case 'N':
         if (latest() && !latest()->stacks.empty()) {
           stack_idx = (stack_idx + 1) % static_cast<int>(latest()->stacks.size());
           scroll = 0;
@@ -1255,12 +1553,29 @@ void print_snapshot(const DumpSnapshot& dump, const History* hist) {
     }
     for (const auto& sk : s.sockets) {
       std::cout << "  " << sk.proto << " " << sk.stack_id << ":" << sk.sock_id
-                << "  " << sk.lcl << " -> " << sk.rmt
-                << "  rcv=" << sk.rcv_tot_pkts << " snd=" << sk.snd_ul << "\n";
+                << "  " << sk.lcl << " -> " << sk.rmt;
+      if (!sk.state.empty() && sk.state != sk.proto) std::cout << "  " << sk.state;
+      if (sk.proto == "TCP" && sk.state == "LISTEN") {
+        std::cout << "  listenq=" << sk.listenq_n << "/" << sk.listenq_max
+                  << "  acceptq=" << sk.acceptq_n << "/" << sk.acceptq_max
+                  << "  accepted=" << sk.accepted;
+      } else if (sk.proto == "TCP") {
+        std::cout << "  rcv_bytes=" << sk.rcv_bytes
+                  << "  rcv_pkts=" << sk.rcv_tot_pkts
+                  << "  q=" << sk.rcv_q_pkts << "  send=" << sk.snd_send
+                  << "  inflight=" << sk.inflight << "  cwnd=" << sk.cwnd;
+        if (!sk.cong.empty()) std::cout << " " << sk.cong;
+        std::cout << "  retrans=" << sk.curr_retrans << "/" << sk.total_retrans
+                  << "  nagle=" << sk.nagle;
+      } else {
+        std::cout << "  rcv=" << sk.rcv_tot_pkts << " snd=" << sk.snd_ul;
+      }
+      std::cout << "\n";
     }
     const char* show[] = {"rx_evs", "tx_evs", "k_polls", "u_polls",
                           "interrupts", "pio_pkts", "udp_in_dgrams",
-                          "udp_out_dgrams"};
+                          "udp_out_dgrams", "tcp_in_segs", "tcp_out_segs",
+                          "tcp_curr_estab", "tcp_retran_segs"};
     for (const char* n : show) {
       if (s.stats.count(n) == 0) continue;
       std::cout << "  " << n << "=" << stat_of(s, n);

@@ -3,7 +3,7 @@
 A C++ ncurses dashboard for AMD/Solarflare **Onload** stacks. It runs
 `onload_stackdump lots` on an interval, parses the dump, and graphs the
 result **per stack**: packet buffers, VI RX/TX rings, counter rates,
-sparklines, and sockets.
+sparklines, and sockets (UDP and TCP).
 
 It can also load a saved `lots` dump from disk — live sampling is not
 required.
@@ -53,6 +53,7 @@ Saved dump (no `onload_stackdump` launch):
 
 ```bash
 ./onload-lots-tui testdata/lots.sample
+./onload-lots-tui testdata/lots.tcp.sample
 ./onload-lots-tui -f /path/to/dump.lots
 ```
 
@@ -108,7 +109,7 @@ Example sudoers fragment so operators do not need a password:
 | Key | View |
 |---|---|
 | `o` | **Overview** — one card per stack (pkt buf, RX/TX rates, VI meters) |
-| Enter | **Gauges** — packet buffers, VIs, rate histogram + sparklines, sockets |
+| Enter | **Gauges** — packet buffers, VIs, rate histogram + sparklines, UDP/TCP sockets |
 | `s` | **Stats** — every `ci_*_stats` counter: value, `/s`, sparkline |
 | `d` | **Raw** — the full `lots` text |
 | `?` | Help |
@@ -125,13 +126,15 @@ descriptors (a full ring is healthy); TXQ fill is backlog.
 | Key | Action |
 |---|---|
 | `q` | Quit |
-| `Esc` | Quit, or close help / cancel file prompt |
+| `Esc` | Clear search, close help / cancel prompt, or quit |
 | `f` | Load a lots file (`~` expanded; empty path = live) |
-| `Tab` / `n` | Next stack |
+| `Tab` | Next stack |
 | `Shift-Tab` / `p` | Previous stack |
 | `o` `s` `d` / Enter | Overview / stats / raw dump / gauges |
 | `z` | Show / hide zero counters (stats view) |
-| `/` | Cycle stats sort: rate, name, value |
+| `t` | Cycle stats sort: rate, name, value |
+| `/` | Search (case-insensitive substring) |
+| `n` / `N` | Next / previous match |
 | `space` | Pause / resume sampling |
 | `r` | Sample now (or re-read the file) |
 | `+` / `-` | Faster / slower interval |
@@ -159,5 +162,6 @@ onload-lots-tui/
     collector.cpp / collector.hpp
     tui.cpp / tui.hpp
   testdata/
-    lots.sample
+    lots.sample          # UDP multicast dump
+    lots.tcp.sample      # TCP listen + established dump
 ```
