@@ -108,7 +108,7 @@ Example sudoers fragment so operators do not need a password:
 | Key | View |
 |---|---|
 | `o` | **Overview** — one card per stack (pkt buf, RX/TX rates, VI meters) |
-| `g` / Enter | **Gauges** — packet buffers, VIs, rate histogram + sparklines, sockets |
+| Enter | **Gauges** — packet buffers, VIs, rate histogram + sparklines, sockets |
 | `s` | **Stats** — every `ci_*_stats` counter: value, `/s`, sparkline |
 | `d` | **Raw** — the full `lots` text |
 | `?` | Help |
@@ -129,13 +129,14 @@ descriptors (a full ring is healthy); TXQ fill is backlog.
 | `f` | Load a lots file (`~` expanded; empty path = live) |
 | `Tab` / `n` | Next stack |
 | `Shift-Tab` / `p` | Previous stack |
-| `o` `g` `s` `d` | Overview / gauges / stats / raw dump |
+| `o` `s` `d` / Enter | Overview / stats / raw dump / gauges |
 | `z` | Show / hide zero counters (stats view) |
 | `/` | Cycle stats sort: rate, name, value |
 | `space` | Pause / resume sampling |
 | `r` | Sample now (or re-read the file) |
 | `+` / `-` | Faster / slower interval |
 | `h` `j` `k` `l` | Scroll left / down / up / right (vi) |
+| `g` / `G` | Top / bottom of the view |
 | `Ctrl-U` / `Ctrl-D` | Page up / page down |
 | arrows, `PgUp` / `PgDn` | Scroll / page |
 | `Home` / `End` | Top / bottom |

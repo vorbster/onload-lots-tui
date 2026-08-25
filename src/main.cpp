@@ -27,7 +27,7 @@ void usage(const char* argv0) {
       << "      --self-test      parse testdata and check invariants\n"
       << "  -h, --help           this help\n"
       << "\n"
-      << "keys: q quit  f load file  hjkl scroll  ^U/^D page  ? help\n";
+      << "keys: q quit  f load  hjkl g/G scroll  ^U/^D page  ? help\n";
 }
 
 bool is_regular_file(const std::string& path) {

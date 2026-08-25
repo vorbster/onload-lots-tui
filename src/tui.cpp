@@ -470,10 +470,10 @@ struct App {
     }
     curs_set(0);
     std::string help =
-        " q quit  f load  hjkl scroll  ^U/^D page  tab stack  "
-        "o/g/s/d views  ? help";
+        " q quit  f load  hjkl scroll  g/G top/bot  ^U/^D page  "
+        "tab stack  o/s/d views  Enter gauges  ? help";
     if (view == View::Help)
-      help = " hjkl/^U^D scroll   ?/Esc close help   q quit ";
+      help = " hjkl g/G ^U/^D scroll   ?/Esc close help   q quit ";
     attron(COLOR_PAIR(C_FOOT));
     mvaddnstr(rows - 1, 0,
               std::string(static_cast<size_t>(std::max(cols, 0)), ' ').c_str(),
@@ -501,7 +501,7 @@ struct App {
     }
 
     emit([&](int y) {
-      put(y, 1, "stacks  (enter / g for gauges, s for all counters)", C_DIM);
+      put(y, 1, "stacks  (Enter for gauges, s for all counters)", C_DIM);
     });
     emit([&](int y) { (void)y; });
 
@@ -934,7 +934,7 @@ struct App {
         "  Tab, n       next stack",
         "  Shift-Tab, p previous stack",
         "  o            overview (all stacks as cards)",
-        "  g, Enter     gauge / detail view for the selected stack",
+        "  Enter        gauge / detail view for the selected stack",
         "  s            all statistics (scrollable)",
         "  d            raw lots dump",
         "  z            show / hide zero counters",
@@ -943,6 +943,7 @@ struct App {
         "  r            sample now",
         "  + / -        faster / slower interval",
         "  h/j/k/l      scroll left/down/up/right  (vi)",
+        "  g            top of view     G  bottom of view",
         "  Ctrl-U       page up     Ctrl-D  page down",
         "  arrows       scroll      PgUp/PgDn  page",
         "  ?            this help",
@@ -991,9 +992,11 @@ struct App {
       case KEY_NPAGE:
         scroll = std::min(max_scroll, scroll + page);
         return true;
+      case 'g':
       case KEY_HOME:
         scroll = 0;
         return true;
+      case 'G':
       case KEY_END:
         scroll = max_scroll;
         return true;
@@ -1106,8 +1109,6 @@ struct App {
         scroll = 0;
         col_scroll = 0;
         break;
-      case 'g':
-      case 'G':
       case '\n':
       case KEY_ENTER:
         view = View::Detail;
