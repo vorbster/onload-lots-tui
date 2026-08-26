@@ -111,6 +111,7 @@ Example sudoers fragment so operators do not need a password:
 | `o` | **Overview** — one card per stack (pkt buf, RX/TX rates, VI meters) |
 | Enter | **Gauges** — packet buffers, VIs, rate histogram + sparklines, UDP/TCP sockets |
 | `s` | **Stats** — every `ci_*_stats` counter: value, `/s`, sparkline |
+| `e` | **Env** — process environment (`EF_*`, `LD_PRELOAD`, `TP_LOG`) and stack options |
 | `d` | **Raw** — the full `lots` text |
 | `?` | Help |
 
@@ -130,7 +131,7 @@ descriptors (a full ring is healthy); TXQ fill is backlog.
 | `f` | Load a lots file (`~` expanded; empty path = live) |
 | `Tab` | Next stack |
 | `Shift-Tab` / `p` | Previous stack |
-| `o` `s` `d` / Enter | Overview / stats / raw dump / gauges |
+| `o` `s` `e` `d` / Enter | Overview / stats / env / raw dump / gauges |
 | `z` | Show / hide zero counters (stats view) |
 | `t` | Cycle stats sort: rate, name, value |
 | `/` | Search (case-insensitive substring) |

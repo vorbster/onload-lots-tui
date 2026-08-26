@@ -81,6 +81,23 @@ struct SocketInfo {
   uint64_t accepted = 0;
 };
 
+struct ProcThread {
+  int pid = -1;
+  int thread = -1;
+  std::string cpus_allowed;
+  uint64_t voluntary_ctxt_switches = 0;
+  uint64_t nonvoluntary_ctxt_switches = 0;
+  int priority = 0;
+  int realtime = 0;
+};
+
+struct ProcEnv {
+  int pid = -1;
+  std::string cmdline;
+  std::vector<ProcThread> threads;
+  std::vector<std::pair<std::string, std::string>> env;
+};
+
 struct PktBufs {
   uint64_t max = 0;
   uint64_t alloc = 0;
@@ -121,6 +138,7 @@ struct StackSnapshot {
   std::vector<std::string> stat_order;
   std::map<std::string, std::string> stat_section;
   std::map<std::string, std::string> opts;
+  std::vector<ProcEnv> procs;
 };
 
 struct DumpSnapshot {
@@ -223,7 +241,7 @@ struct Config {
   std::string sudo_password;        // fed to sudo -S; never on argv
 };
 
-enum class View { Overview, Detail, Stats, Raw, Help };
+enum class View { Overview, Detail, Stats, Env, Raw, Help };
 
 struct History {
   static constexpr size_t kMax = 96;

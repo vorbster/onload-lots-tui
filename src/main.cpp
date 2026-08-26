@@ -27,7 +27,7 @@ void usage(const char* argv0) {
       << "      --self-test      parse testdata and check invariants\n"
       << "  -h, --help           this help\n"
       << "\n"
-      << "keys: q quit  / search  n/N  hjkl g/G  f load  ? help\n";
+      << "keys: q quit  / search  n/N  hjkl g/G  f load  e env  ? help\n";
 }
 
 bool is_regular_file(const std::string& path) {
@@ -75,6 +75,12 @@ int self_test(const std::string& path) {
     expect(!udp->pids.empty(), "pids parsed");
     expect(udp->vis[0].rxq_cap == 511, "rxq cap");
     expect(udp->sockets[0].proto == "UDP", "udp socket");
+    expect(udp->procs.size() == 2, "two process env blocks");
+    expect(udp->procs[0].cmdline.find("mcast-server") != std::string::npos,
+           "server cmdline");
+    expect(!udp->procs[0].env.empty(), "server env");
+    expect(udp->procs[0].env[0].first == "LD_PRELOAD", "LD_PRELOAD key");
+    expect(udp->opts.count("EF_INT_DRIVEN") == 1, "EF_INT_DRIVEN opt");
   }
 
   if (tcp) {
@@ -131,6 +137,15 @@ int self_test(const std::string& path) {
       expect(send->nagle == 7, "nagle from limited line");
       expect(send->tcpflags.find("PASSIVE") != std::string::npos, "PASSIVE");
     }
+    expect(tcp->procs.size() == 2, "tcp process env");
+    expect(tcp->procs[0].env.size() >= 1, "client env");
+    bool saw_name = false;
+    for (const auto& kv : tcp->procs[0].env)
+      if (kv.first == "EF_NAME" && kv.second == "ucast-tcp") saw_name = true;
+    expect(saw_name, "EF_NAME=ucast-tcp");
+    expect(tcp->opts.count("EF_TCP_SERVER_LOOPBACK") == 1, "loopback opt");
+    expect(tcp->opts.at("EF_TCP_SERVER_LOOPBACK").find("1") == 0,
+           "loopback 1");
   }
 
   if (!udp && !tcp) {

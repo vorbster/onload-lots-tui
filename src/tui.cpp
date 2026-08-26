@@ -548,6 +548,8 @@ struct App {
       draw_overview(emit, cols);
     } else if (view == View::Stats) {
       draw_stats(emit, cols);
+    } else if (view == View::Env) {
+      draw_env(emit, cols);
     } else {
       draw_detail(emit, cols);
     }
@@ -682,7 +684,7 @@ struct App {
     } else {
       help =
           " q quit  / search  f load  hjkl g/G scroll  "
-          "tab stack  o/s/d views  ? help";
+          "tab stack  o/s/e/d views  ? help";
     }
     attron(COLOR_PAIR(C_FOOT));
     mvaddnstr(rows - 1, 0,
@@ -1220,6 +1222,124 @@ struct App {
     }
   }
 
+  static bool opt_is_zero(const std::string& v) {
+    return v == "0" || v == "\"\"" || v.empty();
+  }
+
+  template <typename Emit>
+  void draw_env(Emit emit, int cols) {
+    const auto* s = current_stack();
+    if (!s) {
+      emit([&](int y) { put(y, 2, "no stack", C_DIM); });
+      return;
+    }
+    std::string q = needle();
+    emit([&](int y) {
+      char buf[160];
+      std::snprintf(buf, sizeof(buf),
+                    "environment  stack #%d  %s  zeros %s  (z toggle, / search)",
+                    s->id, s->name.empty() ? "-" : s->name.c_str(),
+                    hide_zero ? "hidden" : "shown");
+      put(y, 1, buf, C_TITLE, A_BOLD);
+    });
+    emit([&](int y) { (void)y; });
+
+    emit([&](int y) { put(y, 1, "process env  (EF_*, LD_PRELOAD, TP_LOG)", C_TITLE, A_BOLD); });
+    if (s->procs.empty()) {
+      emit([&](int y) {
+        put(y, 3, "(none in this dump — lots includes env of attached pids)",
+            C_DIM);
+      });
+    }
+    int shown_procs = 0;
+    for (const auto& pe : s->procs) {
+      bool hit = q.empty() || icase_has(pe.cmdline, q) ||
+                 icase_has(std::to_string(pe.pid), q);
+      if (!hit) {
+        for (const auto& kv : pe.env)
+          if (icase_has(kv.first, q) || icase_has(kv.second, q)) {
+            hit = true;
+            break;
+          }
+      }
+      if (!hit) continue;
+      ++shown_procs;
+      emit([&](int y) {
+        char buf[256];
+        std::snprintf(buf, sizeof(buf), "PID %d  %s", pe.pid,
+                      pe.cmdline.empty() ? "-" : pe.cmdline.c_str());
+        put(y, 1, buf, C_HEAD, A_BOLD);
+      });
+      for (const auto& th : pe.threads) {
+        emit([&](int y) {
+          char buf[160];
+          std::snprintf(buf, sizeof(buf),
+                        "  thread %d  cpus %s  vcs %s  nvcsw %s  prio %d%s",
+                        th.thread, th.cpus_allowed.c_str(),
+                        format_count(th.voluntary_ctxt_switches).c_str(),
+                        format_count(th.nonvoluntary_ctxt_switches).c_str(),
+                        th.priority, th.realtime ? " RT" : "");
+          put(y, 1, buf, C_DIM);
+        });
+      }
+      if (pe.env.empty()) {
+        emit([&](int y) { put(y, 3, "(no EF_/LD_PRELOAD/TP_LOG in environ)", C_DIM); });
+      }
+      int key_w = display_cols("key");
+      for (const auto& kv : pe.env)
+        key_w = std::max(key_w, display_cols(kv.first));
+      for (const auto& kv : pe.env) {
+        if (!q.empty() && !icase_has(kv.first, q) && !icase_has(kv.second, q) &&
+            !icase_has(pe.cmdline, q))
+          continue;
+        emit([&](int y) {
+          put(y, 3, pad_right(kv.first, key_w), C_HEAD);
+          put(y, 3 + key_w + 2, kv.second.empty() ? "(empty)" : kv.second,
+              C_OK);
+        });
+      }
+      emit([&](int y) { (void)y; });
+    }
+    if (!s->procs.empty() && shown_procs == 0 && !q.empty()) {
+      emit([&](int y) { put(y, 3, "no matching processes", C_DIM); });
+      emit([&](int y) { (void)y; });
+    }
+
+    emit([&](int y) {
+      put(y, 1, "stack options  (from config opts)", C_TITLE, A_BOLD);
+    });
+    int opt_w = display_cols("option");
+    for (const auto& kv : s->opts) opt_w = std::max(opt_w, display_cols(kv.first));
+    opt_w = std::min(opt_w, std::max(12, cols - 24));
+    emit([&](int y) {
+      put(y, 1, pad_right("option", opt_w), C_DIM);
+      put(y, 1 + opt_w + 2, "value", C_DIM);
+    });
+    int shown_opts = 0;
+    for (const auto& kv : s->opts) {
+      if (hide_zero && opt_is_zero(kv.second)) continue;
+      if (!q.empty() && !icase_has(kv.first, q) && !icase_has(kv.second, q))
+        continue;
+      ++shown_opts;
+      bool changed = kv.second.find("default:") != std::string::npos;
+      emit([&](int y) {
+        put(y, 1, pad_right(kv.first, opt_w), changed ? C_HEAD : C_DIM);
+        put(y, 1 + opt_w + 2, kv.second, changed ? C_OK : C_DIM,
+            changed ? A_BOLD : 0);
+      });
+    }
+    if (shown_opts == 0) {
+      emit([&](int y) {
+        if (!q.empty())
+          put(y, 3, "no matching options", C_DIM);
+        else if (s->opts.empty())
+          put(y, 3, "(none)", C_DIM);
+        else
+          put(y, 3, "(all zeros hidden — press z)", C_DIM);
+      });
+    }
+  }
+
   template <typename Emit>
   void draw_raw(Emit emit) {
     const auto* d = latest();
@@ -1254,6 +1374,7 @@ struct App {
         "  o            overview (all stacks as cards)",
         "  Enter        gauge / detail view for the selected stack",
         "  s            all statistics (scrollable)",
+        "  e            process env and stack EF_* options",
         "  d            raw lots dump",
         "  z            show / hide zero counters",
         "  t            cycle sort (rate, name, value)",
@@ -1484,6 +1605,12 @@ struct App {
         scroll = 0;
         col_scroll = 0;
         break;
+      case 'e':
+      case 'E':
+        view = View::Env;
+        scroll = 0;
+        col_scroll = 0;
+        break;
       case 'd':
       case 'D':
         view = View::Raw;
@@ -1646,6 +1773,19 @@ void print_snapshot(const DumpSnapshot& dump, const History* hist) {
       std::cout << "\n";
     }
     std::cout << "  counters=" << s.stats.size() << "\n";
+    for (const auto& pe : s.procs) {
+      std::cout << "  pid " << pe.pid << "  " << pe.cmdline << "\n";
+      for (const auto& kv : pe.env)
+        std::cout << "    " << kv.first << "=" << kv.second << "\n";
+    }
+    int nopt = 0;
+    for (const auto& kv : s.opts) {
+      if (kv.second == "0" || kv.second == "\"\"" || kv.second.empty()) continue;
+      std::cout << "  " << kv.first << "=" << kv.second << "\n";
+      ++nopt;
+    }
+    if (!s.opts.empty())
+      std::cout << "  options=" << s.opts.size() << " nonzero=" << nopt << "\n";
   }
 }
 

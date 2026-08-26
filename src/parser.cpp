@@ -137,7 +137,7 @@ DumpSnapshot parse_lots(const std::string& text) {
   ViInfo* cur_vi = nullptr;
   SocketInfo* cur_sock = nullptr;
   std::string section;
-  enum class Mode { None, Dump, Socket, Stats, Opts, Other };
+  enum class Mode { None, Dump, Socket, Stats, Opts, Env, Other };
   Mode mode = Mode::None;
 
   std::istringstream in(text);
@@ -152,7 +152,11 @@ DumpSnapshot parse_lots(const std::string& text) {
       R"(^-+ (ci_\w+_stats):\s+(\d+)\s+-*)");
   static const std::regex re_stat_line(R"(^(\w+):\s+(-?\d+)\s*$)");
   static const std::regex re_opt(
-      R"(^\s*(EF_\w+|NDEBUG):\s+(\S+))");
+      R"(^\s*(EF_\w+|NDEBUG):\s+(.+?)\s*$)");
+  static const std::regex re_pid_line(
+      R"(^PID:\s+(\d+)\s+Thread:\s+(\S+)\s+Cpus_allowed:\s+(\S+)\s+voluntary_ctxt_switches:\s+(\S+)\s+nonvoluntary_ctxt_switches:\s+(\S+)\s+priority:\s+(\S+)\s+realtime:\s+(\S+))");
+  static const std::regex re_cmdline(R"(^cmdline:\s*(.*)$)");
+  static const std::regex re_envvar(R"(^env:\s*(.*)$)");
   static const std::regex re_ctime(
       R"(creation_time=([0-9-]+ [0-9:]+)\s+\(delta=(\d+)secs\))");
   static const std::regex re_onload(
@@ -222,7 +226,11 @@ DumpSnapshot parse_lots(const std::string& text) {
       if (h == "sockets") {
         mode = Mode::Socket;
         cur_sock = nullptr;
-      } else if (h == "stack time" || h == "process env") {
+      } else if (h == "process env") {
+        mode = Mode::Env;
+        cur_sock = nullptr;
+        cur_vi = nullptr;
+      } else if (h == "stack time") {
         mode = Mode::Other;
         cur_sock = nullptr;
         cur_vi = nullptr;
@@ -235,8 +243,50 @@ DumpSnapshot parse_lots(const std::string& text) {
       continue;
     }
     if (mode == Mode::Opts && std::regex_search(line, m, re_opt) && cur) {
-      cur->opts[m[1].str()] = m[2].str();
+      cur->opts[m[1].str()] = trim(m[2].str());
       continue;
+    }
+    if (mode == Mode::Env && cur) {
+      if (std::regex_search(line, m, re_pid_line)) {
+        ProcThread th;
+        th.pid = std::stoi(m[1].str());
+        try {
+          th.thread = std::stoi(m[2].str());
+        } catch (...) {
+          th.thread = th.pid;
+        }
+        th.cpus_allowed = m[3].str();
+        th.voluntary_ctxt_switches = parse_u64(m[4].str());
+        th.nonvoluntary_ctxt_switches = parse_u64(m[5].str());
+        try {
+          th.priority = std::stoi(m[6].str());
+        } catch (...) {
+        }
+        th.realtime = static_cast<int>(parse_u64(m[7].str()));
+        if (cur->procs.empty() || cur->procs.back().pid != th.pid) {
+          ProcEnv pe;
+          pe.pid = th.pid;
+          cur->procs.push_back(std::move(pe));
+        }
+        cur->procs.back().threads.push_back(std::move(th));
+        continue;
+      }
+      if (std::regex_search(line, m, re_cmdline) && !cur->procs.empty()) {
+        cur->procs.back().cmdline = trim(m[1].str());
+        continue;
+      }
+      if (std::regex_search(line, m, re_envvar) && !cur->procs.empty()) {
+        std::string ev = trim(m[1].str());
+        if (!ev.empty()) {
+          auto eq = ev.find('=');
+          if (eq == std::string::npos)
+            cur->procs.back().env.emplace_back(ev, "");
+          else
+            cur->procs.back().env.emplace_back(ev.substr(0, eq),
+                                               ev.substr(eq + 1));
+        }
+        continue;
+      }
     }
 
     if (std::regex_search(line, m, re_ctime) && cur) {

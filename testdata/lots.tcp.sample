@@ -130,3 +130,16 @@ udp_out_dgrams: 0
                  EF_INT_DRIVEN: 1
                       EF_CTPIO: 1
                   EF_SPIN_USEC: 0
+        EF_TCP_SERVER_LOOPBACK: 1 (default: 0)
+        EF_TCP_CLIENT_LOOPBACK: 1 (default: 0)
+--------------------- process env --------------------------
+--------------------------------------------
+PID: 1917246 Thread: 1917246 Cpus_allowed: fffff voluntary_ctxt_switches: 555 nonvoluntary_ctxt_switches: 1 priority: 0 realtime: 0
+cmdline: ./ucast-client -i enp132s0f1  
+env: LD_PRELOAD=libonload.so
+env: EF_NAME=ucast-tcp
+--------------------------------------------
+PID: 1916628 Thread: 1916628 Cpus_allowed: fffff voluntary_ctxt_switches: 349 nonvoluntary_ctxt_switches: 2 priority: 0 realtime: 0
+cmdline: ./ucast-server -i enp132s0f1  
+env: LD_PRELOAD=libonload.so
+--------------------------------------------
