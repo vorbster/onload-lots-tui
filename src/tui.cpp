@@ -2,6 +2,7 @@
 
 #include "collector.hpp"
 #include "parser.hpp"
+#include "stat_docs.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -98,6 +99,48 @@ std::string pad_right(const std::string& s, int w) {
   int n = display_cols(s);
   if (n >= w) return s;
   return s + std::string(static_cast<size_t>(w - n), ' ');
+}
+
+std::vector<std::string> wrap_text(const std::string& text, int width) {
+  std::vector<std::string> out;
+  if (width < 8) width = 8;
+  std::istringstream in(text);
+  std::string raw;
+  bool prev_blank = true;
+  while (std::getline(in, raw)) {
+    while (!raw.empty() && (raw.back() == '\r' || raw.back() == ' '))
+      raw.pop_back();
+    if (raw.empty()) {
+      if (!prev_blank) {
+        out.emplace_back();
+        prev_blank = true;
+      }
+      continue;
+    }
+    prev_blank = false;
+    size_t i = 0;
+    while (i < raw.size()) {
+      int cols = 0;
+      size_t j = i;
+      size_t last_sp = std::string::npos;
+      while (j < raw.size() && cols < width) {
+        if (raw[j] == ' ') last_sp = j;
+        j = utf8_next(raw, j);
+        ++cols;
+      }
+      if (j >= raw.size()) {
+        out.push_back(raw.substr(i));
+        break;
+      }
+      size_t cut =
+          (last_sp != std::string::npos && last_sp > i) ? last_sp : j;
+      out.push_back(raw.substr(i, cut - i));
+      i = cut;
+      while (i < raw.size() && raw[i] == ' ') ++i;
+    }
+  }
+  while (!out.empty() && out.back().empty()) out.pop_back();
+  return out;
 }
 
 int max_stat_name_width(const StackSnapshot& s) {
@@ -334,6 +377,29 @@ struct App {
   bool paused = false;
   bool hide_zero = true;
   int sort_mode = 0;  // 0 rate, 1 name, 2 value
+  std::map<std::string, OptDoc> docs;
+  std::string docs_status;
+  struct EnvRow {
+    std::string name;
+    std::string value;
+    bool proc = false;
+  };
+  std::vector<EnvRow> env_rows;
+  std::vector<int> env_item_vy;
+  int env_sel = 0;
+  int env_stack_id = -1;
+  bool env_doc_open = false;
+  struct StatRow {
+    std::string section;
+    std::string name;
+    uint64_t value = 0;
+    double rate = 0;
+  };
+  std::vector<StatRow> stat_rows;
+  std::vector<int> stat_item_vy;
+  int stat_sel = 0;
+  int stat_stack_id = -1;
+  bool stat_doc_open = false;
   enum class Prompt { None, File, Search };
   Prompt prompt = Prompt::None;
   std::string prompt_path;
@@ -674,6 +740,11 @@ struct App {
     std::string help;
     if (view == View::Help) {
       help = " hjkl g/G ^U/^D scroll  / search  n/N  ?/Esc close  q quit ";
+    } else if ((view == View::Env && env_doc_open) ||
+               (view == View::Stats && stat_doc_open)) {
+      help = " Esc/Enter close description  j/k scroll  q quit ";
+    } else if (view == View::Env || view == View::Stats) {
+      help = " j/k select  Enter describe  z zeros  / search  o/s/e/d views  q ";
     } else if (!search.empty()) {
       char buf[128];
       std::snprintf(buf, sizeof(buf), " /%s  %d/%d  n/N next  Esc clear  ",
@@ -1125,44 +1196,63 @@ struct App {
   }
 
   template <typename Emit>
+  void draw_stats_doc(Emit emit, int cols) {
+    if (stat_rows.empty() || stat_sel < 0 ||
+        stat_sel >= static_cast<int>(stat_rows.size())) {
+      emit([&](int y) { put(y, 2, "no counter selected", C_DIM); });
+      return;
+    }
+    const StatRow& r = stat_rows[static_cast<size_t>(stat_sel)];
+    emit([&](int y) {
+      char buf[256];
+      std::snprintf(buf, sizeof(buf), "%s  %s", r.section.c_str(),
+                    r.name.c_str());
+      put(y, 1, buf, C_TITLE, A_BOLD);
+    });
+    emit([&](int y) {
+      char buf[80];
+      std::snprintf(buf, sizeof(buf), "value %s   %s/s",
+                    format_count(r.value).c_str(),
+                    format_rate(r.rate).c_str());
+      put(y, 1, buf, C_HEAD);
+    });
+    emit([&](int y) { put(y, 1, "live sampling paused", C_DIM); });
+    emit([&](int y) { (void)y; });
+    const char* desc = stat_description(r.name);
+    if (!desc) {
+      emit([&](int y) { put(y, 1, "no description for this counter", C_WARN); });
+      return;
+    }
+    int wrap_w = std::max(16, cols - 2);
+    for (const auto& L : wrap_text(desc, wrap_w)) {
+      emit([&](int y) {
+        if (L.empty()) return;
+        put(y, 1, L, C_ACCENT);
+      });
+    }
+  }
+
+  template <typename Emit>
   void draw_stats(Emit emit, int cols) {
     const auto* s = current_stack();
     if (!s) {
       emit([&](int y) { put(y, 2, "no stack", C_DIM); });
+      stat_rows.clear();
       return;
     }
-    emit([&](int y) {
-      const char* sm =
-          sort_mode == 0 ? "rate" : sort_mode == 1 ? "name" : "value";
-      char buf[128];
-      std::snprintf(buf, sizeof(buf),
-                    "all counters  stack #%d  sort=%s  zeros %s  (z toggle, "
-                    "t cycle sort, / search)",
-                    s->id, sm, hide_zero ? "hidden" : "shown");
-      put(y, 1, buf, C_TITLE, A_BOLD);
-    });
-    const int sec_w = max_stat_section_width(*s);
-    const int name_w = max_stat_name_width(*s);
-    const int x_name = 1 + sec_w + 2;
-    const int x_val = x_name + name_w + 2;
-    const int x_rate = x_val + 10 + 2;
-    const int x_spark = x_rate + 8 + 2;
-    emit([&](int y) {
-      put(y, 1, pad_right("section", sec_w), C_DIM);
-      put(y, x_name, pad_right("counter", name_w), C_DIM);
-      put(y, x_val, "     value", C_DIM);
-      put(y, x_rate, "      /s", C_DIM);
-      put(y, x_spark, "spark", C_DIM);
-    });
+    if (stat_doc_open) {
+      draw_stats_doc(emit, cols);
+      return;
+    }
+    if (s->id != stat_stack_id) {
+      stat_sel = 0;
+      stat_stack_id = s->id;
+      stat_item_vy.clear();
+    }
 
-    struct Row {
-      std::string section;
-      std::string name;
-      uint64_t value;
-      double rate;
-    };
-    std::vector<Row> rows;
-    rows.reserve(s->stat_order.size());
+    stat_rows.clear();
+    stat_rows.reserve(s->stat_order.size());
+    std::string q = needle();
     for (const auto& name : s->stat_order) {
       uint64_t v = stat_of(*s, name);
       double r = hist.rate(s->id, name);
@@ -1170,49 +1260,90 @@ struct App {
       std::string sec;
       auto it = s->stat_section.find(name);
       if (it != s->stat_section.end()) sec = it->second;
-      rows.push_back({sec, name, v, r});
+      const char* desc = stat_description(name);
+      if (!q.empty() && !icase_has(name, q) && !icase_has(sec, q) &&
+          !(desc && icase_has(desc, q)))
+        continue;
+      stat_rows.push_back({sec, name, v, r});
     }
     if (sort_mode == 0) {
-      std::stable_sort(rows.begin(), rows.end(),
-                       [](const Row& a, const Row& b) { return a.rate > b.rate; });
+      std::stable_sort(stat_rows.begin(), stat_rows.end(),
+                       [](const StatRow& a, const StatRow& b) {
+                         return a.rate > b.rate;
+                       });
     } else if (sort_mode == 1) {
-      std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
-        return a.name < b.name;
-      });
+      std::stable_sort(stat_rows.begin(), stat_rows.end(),
+                       [](const StatRow& a, const StatRow& b) {
+                         return a.name < b.name;
+                       });
     } else {
-      std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
-        return a.value > b.value;
-      });
+      std::stable_sort(stat_rows.begin(), stat_rows.end(),
+                       [](const StatRow& a, const StatRow& b) {
+                         return a.value > b.value;
+                       });
+    }
+    if (stat_rows.empty())
+      stat_sel = 0;
+    else
+      stat_sel = clampi(stat_sel, 0, static_cast<int>(stat_rows.size()) - 1);
+
+    if (stat_sel < static_cast<int>(stat_item_vy.size())) {
+      int vy = stat_item_vy[static_cast<size_t>(stat_sel)];
+      if (vy < scroll)
+        scroll = vy;
+      else if (vy >= scroll + page_rows)
+        scroll = vy - page_rows + 1;
     }
 
-    std::string q = needle();
-    if (!q.empty()) {
-      rows.erase(std::remove_if(rows.begin(), rows.end(),
-                                [&](const Row& r) {
-                                  return !icase_has(r.name, q) &&
-                                         !icase_has(r.section, q);
-                                }),
-                 rows.end());
-    }
+    emit([&](int y) {
+      const char* sm =
+          sort_mode == 0 ? "rate" : sort_mode == 1 ? "name" : "value";
+      char buf[160];
+      std::snprintf(buf, sizeof(buf),
+                    "all counters  stack #%d  sort=%s  zeros %s  "
+                    "(j/k select, Enter describe, t sort, z zeros)",
+                    s->id, sm, hide_zero ? "hidden" : "shown");
+      put(y, 1, buf, C_TITLE, A_BOLD);
+    });
+    const int sec_w = max_stat_section_width(*s);
+    const int name_w = max_stat_name_width(*s);
+    const int x_name = 2 + sec_w + 2;
+    const int x_val = x_name + name_w + 2;
+    const int x_rate = x_val + 10 + 2;
+    const int x_spark = x_rate + 8 + 2;
+    emit([&](int y) {
+      put(y, 2, pad_right("section", sec_w), C_DIM);
+      put(y, x_name, pad_right("counter", name_w), C_DIM);
+      put(y, x_val, "     value", C_DIM);
+      put(y, x_rate, "      /s", C_DIM);
+      put(y, x_spark, "spark", C_DIM);
+    });
 
+    stat_item_vy.assign(stat_rows.size(), 0);
     int spark_w = clampi(cols - x_spark - 1, 8, 32);
-    for (const auto& r : rows) {
+    for (size_t i = 0; i < stat_rows.size(); ++i) {
+      const auto& r = stat_rows[i];
+      bool sel = static_cast<int>(i) == stat_sel;
+      bool prob = is_problem_stat(r.name);
       emit([&](int y) {
-        bool prob = is_problem_stat(r.name);
-        int col = prob ? C_ERR : (r.rate > 0 ? C_HEAD : C_DIM);
-        put(y, 1, pad_right(r.section, sec_w), C_DIM);
-        put(y, x_name, pad_right(r.name, name_w), col);
+        put(y, 0, sel ? ">" : " ", sel ? C_HL : C_DIM);
+        int col = sel ? C_HL : (prob ? C_ERR : (r.rate > 0 ? C_HEAD : C_DIM));
+        put(y, 2, pad_right(r.section, sec_w), sel ? C_HL : C_DIM,
+            sel ? A_BOLD : 0);
+        put(y, x_name, pad_right(r.name, name_w), col, sel ? A_BOLD : 0);
         char val[12];
         std::snprintf(val, sizeof(val), "%10s", format_count(r.value).c_str());
-        put(y, x_val, val, C_DIM);
+        put(y, x_val, val, sel ? C_HL : C_DIM, sel ? A_BOLD : 0);
         char rt[10];
         std::snprintf(rt, sizeof(rt), "%8s", format_rate(r.rate).c_str());
-        put(y, x_rate, rt, prob ? C_ERR : C_OK);
+        put(y, x_rate, rt, sel ? C_HL : (prob ? C_ERR : C_OK),
+            sel ? A_BOLD : 0);
         auto sp = sparkline(hist.series(s->id, r.name, spark_w), spark_w);
-        put(y, x_spark, sp, prob ? C_ERR : C_SPARK);
+        put(y, x_spark, sp, sel ? C_HL : (prob ? C_ERR : C_SPARK));
       });
+      stat_item_vy[i] = g_emit_vy;
     }
-    if (rows.empty()) {
+    if (stat_rows.empty()) {
       emit([&](int y) {
         if (!q.empty())
           put(y, 3, "no matches — Esc clears search", C_DIM);
@@ -1227,106 +1358,202 @@ struct App {
   }
 
   template <typename Emit>
+  void emit_opt_doc(Emit emit, const OptDoc& d, int cols, int indent) {
+    std::string meta;
+    if (!d.scope.empty()) meta += d.scope;
+    if (!d.def.empty()) {
+      if (!meta.empty()) meta += "  ";
+      meta += "default " + d.def;
+    }
+    if (!d.min.empty() || !d.max.empty()) {
+      if (!meta.empty()) meta += "  ";
+      meta += "range ";
+      meta += d.min.empty() ? "?" : d.min;
+      meta += "..";
+      meta += d.max.empty() ? "?" : d.max;
+    }
+    if (!meta.empty()) {
+      emit([&](int y) { put(y, indent, meta, C_DIM); });
+    }
+    int wrap_w = std::max(16, cols - indent - 1);
+    for (const auto& L : wrap_text(d.description, wrap_w)) {
+      emit([&](int y) {
+        if (L.empty()) return;
+        put(y, indent, L, C_ACCENT);
+      });
+    }
+  }
+
+  bool env_row_matches(const EnvRow& row, const std::string& q) const {
+    if (q.empty()) return true;
+    if (icase_has(row.name, q) || icase_has(row.value, q)) return true;
+    auto it = docs.find(row.name);
+    if (it == docs.end()) return false;
+    return icase_has(it->second.description, q) ||
+           icase_has(it->second.scope, q);
+  }
+
+  std::vector<EnvRow> collect_env_rows(const StackSnapshot& s,
+                                       const std::string& q) const {
+    std::vector<EnvRow> rows;
+    for (const auto& pe : s.procs) {
+      for (const auto& kv : pe.env) {
+        EnvRow row{kv.first, kv.second, true};
+        if (env_row_matches(row, q) || icase_has(pe.cmdline, q) ||
+            icase_has(std::to_string(pe.pid), q))
+          rows.push_back(std::move(row));
+      }
+    }
+    for (const auto& kv : s.opts) {
+      if (hide_zero && opt_is_zero(kv.second)) continue;
+      EnvRow row{kv.first, kv.second, false};
+      if (env_row_matches(row, q)) rows.push_back(std::move(row));
+    }
+    return rows;
+  }
+
+  template <typename Emit>
+  void draw_env_doc(Emit emit, int cols) {
+    if (env_rows.empty() || env_sel < 0 ||
+        env_sel >= static_cast<int>(env_rows.size())) {
+      emit([&](int y) { put(y, 2, "no variable selected", C_DIM); });
+      return;
+    }
+    const EnvRow& row = env_rows[static_cast<size_t>(env_sel)];
+    emit([&](int y) {
+      char buf[256];
+      std::snprintf(buf, sizeof(buf), "%s  =  %s", row.name.c_str(),
+                    row.value.empty() ? "(empty)" : row.value.c_str());
+      put(y, 1, buf, C_TITLE, A_BOLD);
+    });
+    emit([&](int y) {
+      put(y, 1,
+          row.proc ? "from process environment" : "from stack config opts",
+          C_DIM);
+    });
+    emit([&](int y) { put(y, 1, "live sampling paused", C_DIM); });
+    emit([&](int y) { (void)y; });
+    auto it = docs.find(row.name);
+    if (it == docs.end()) {
+      emit([&](int y) {
+        put(y, 1, "no onload_stackdump doc entry for this name", C_WARN);
+      });
+      if (!docs_status.empty())
+        emit([&](int y) { put(y, 1, docs_status, C_DIM); });
+      return;
+    }
+    emit_opt_doc(emit, it->second, cols, 1);
+  }
+
+  template <typename Emit>
   void draw_env(Emit emit, int cols) {
     const auto* s = current_stack();
     if (!s) {
       emit([&](int y) { put(y, 2, "no stack", C_DIM); });
+      env_rows.clear();
+      return;
+    }
+    if (env_doc_open) {
+      draw_env_doc(emit, cols);
       return;
     }
     std::string q = needle();
+    if (s->id != env_stack_id) {
+      env_sel = 0;
+      env_stack_id = s->id;
+      env_item_vy.clear();
+    }
+    env_rows = collect_env_rows(*s, q);
+    if (env_rows.empty())
+      env_sel = 0;
+    else
+      env_sel = clampi(env_sel, 0, static_cast<int>(env_rows.size()) - 1);
+
+    if (env_sel < static_cast<int>(env_item_vy.size())) {
+      int vy = env_item_vy[static_cast<size_t>(env_sel)];
+      if (vy < scroll)
+        scroll = vy;
+      else if (vy >= scroll + page_rows)
+        scroll = vy - page_rows + 1;
+    }
+
     emit([&](int y) {
-      char buf[160];
+      char buf[192];
       std::snprintf(buf, sizeof(buf),
-                    "environment  stack #%d  %s  zeros %s  (z toggle, / search)",
+                    "environment  stack #%d  %s  zeros %s  "
+                    "(j/k select, Enter description, z zeros)",
                     s->id, s->name.empty() ? "-" : s->name.c_str(),
                     hide_zero ? "hidden" : "shown");
       put(y, 1, buf, C_TITLE, A_BOLD);
     });
+    if (!docs_status.empty()) {
+      emit([&](int y) { put(y, 1, docs_status, C_DIM); });
+    }
     emit([&](int y) { (void)y; });
 
+    env_item_vy.assign(env_rows.size(), 0);
+
     emit([&](int y) { put(y, 1, "process env  (EF_*, LD_PRELOAD, TP_LOG)", C_TITLE, A_BOLD); });
-    if (s->procs.empty()) {
+    bool any_proc = false;
+    for (const auto& row : env_rows) {
+      if (!row.proc) continue;
+      any_proc = true;
+      break;
+    }
+    if (!any_proc) {
       emit([&](int y) {
-        put(y, 3, "(none in this dump — lots includes env of attached pids)",
+        put(y, 3,
+            s->procs.empty()
+                ? "(none in this dump — lots includes env of attached pids)"
+                : (q.empty() ? "(no EF_/LD_PRELOAD/TP_LOG in environ)"
+                             : "no matching process env"),
             C_DIM);
       });
     }
-    int shown_procs = 0;
-    for (const auto& pe : s->procs) {
-      bool hit = q.empty() || icase_has(pe.cmdline, q) ||
-                 icase_has(std::to_string(pe.pid), q);
-      if (!hit) {
-        for (const auto& kv : pe.env)
-          if (icase_has(kv.first, q) || icase_has(kv.second, q)) {
-            hit = true;
-            break;
-          }
-      }
-      if (!hit) continue;
-      ++shown_procs;
+    int key_w = display_cols("key");
+    for (const auto& row : env_rows)
+      if (row.proc) key_w = std::max(key_w, display_cols(row.name));
+    for (size_t i = 0; i < env_rows.size(); ++i) {
+      const auto& row = env_rows[i];
+      if (!row.proc) continue;
+      bool sel = static_cast<int>(i) == env_sel;
       emit([&](int y) {
-        char buf[256];
-        std::snprintf(buf, sizeof(buf), "PID %d  %s", pe.pid,
-                      pe.cmdline.empty() ? "-" : pe.cmdline.c_str());
-        put(y, 1, buf, C_HEAD, A_BOLD);
+        put(y, 0, sel ? ">" : " ", sel ? C_HL : C_DIM);
+        put(y, 2, pad_right(row.name, key_w), sel ? C_HL : C_HEAD,
+            sel ? A_BOLD : 0);
+        put(y, 2 + key_w + 2, row.value.empty() ? "(empty)" : row.value,
+            sel ? C_HL : C_OK, sel ? A_BOLD : 0);
       });
-      for (const auto& th : pe.threads) {
-        emit([&](int y) {
-          char buf[160];
-          std::snprintf(buf, sizeof(buf),
-                        "  thread %d  cpus %s  vcs %s  nvcsw %s  prio %d%s",
-                        th.thread, th.cpus_allowed.c_str(),
-                        format_count(th.voluntary_ctxt_switches).c_str(),
-                        format_count(th.nonvoluntary_ctxt_switches).c_str(),
-                        th.priority, th.realtime ? " RT" : "");
-          put(y, 1, buf, C_DIM);
-        });
-      }
-      if (pe.env.empty()) {
-        emit([&](int y) { put(y, 3, "(no EF_/LD_PRELOAD/TP_LOG in environ)", C_DIM); });
-      }
-      int key_w = display_cols("key");
-      for (const auto& kv : pe.env)
-        key_w = std::max(key_w, display_cols(kv.first));
-      for (const auto& kv : pe.env) {
-        if (!q.empty() && !icase_has(kv.first, q) && !icase_has(kv.second, q) &&
-            !icase_has(pe.cmdline, q))
-          continue;
-        emit([&](int y) {
-          put(y, 3, pad_right(kv.first, key_w), C_HEAD);
-          put(y, 3 + key_w + 2, kv.second.empty() ? "(empty)" : kv.second,
-              C_OK);
-        });
-      }
-      emit([&](int y) { (void)y; });
+      env_item_vy[i] = g_emit_vy;
     }
-    if (!s->procs.empty() && shown_procs == 0 && !q.empty()) {
-      emit([&](int y) { put(y, 3, "no matching processes", C_DIM); });
-      emit([&](int y) { (void)y; });
-    }
+    emit([&](int y) { (void)y; });
 
     emit([&](int y) {
       put(y, 1, "stack options  (from config opts)", C_TITLE, A_BOLD);
     });
     int opt_w = display_cols("option");
-    for (const auto& kv : s->opts) opt_w = std::max(opt_w, display_cols(kv.first));
+    for (const auto& row : env_rows)
+      if (!row.proc) opt_w = std::max(opt_w, display_cols(row.name));
     opt_w = std::min(opt_w, std::max(12, cols - 24));
     emit([&](int y) {
-      put(y, 1, pad_right("option", opt_w), C_DIM);
-      put(y, 1 + opt_w + 2, "value", C_DIM);
+      put(y, 2, pad_right("option", opt_w), C_DIM);
+      put(y, 2 + opt_w + 2, "value", C_DIM);
     });
     int shown_opts = 0;
-    for (const auto& kv : s->opts) {
-      if (hide_zero && opt_is_zero(kv.second)) continue;
-      if (!q.empty() && !icase_has(kv.first, q) && !icase_has(kv.second, q))
-        continue;
+    for (size_t i = 0; i < env_rows.size(); ++i) {
+      const auto& row = env_rows[i];
+      if (row.proc) continue;
       ++shown_opts;
-      bool changed = kv.second.find("default:") != std::string::npos;
+      bool sel = static_cast<int>(i) == env_sel;
+      bool changed = row.value.find("default:") != std::string::npos;
       emit([&](int y) {
-        put(y, 1, pad_right(kv.first, opt_w), changed ? C_HEAD : C_DIM);
-        put(y, 1 + opt_w + 2, kv.second, changed ? C_OK : C_DIM,
-            changed ? A_BOLD : 0);
+        put(y, 0, sel ? ">" : " ", sel ? C_HL : C_DIM);
+        put(y, 2, pad_right(row.name, opt_w),
+            sel ? C_HL : (changed ? C_HEAD : C_DIM), sel ? A_BOLD : 0);
+        put(y, 2 + opt_w + 2, row.value,
+            sel ? C_HL : (changed ? C_OK : C_DIM), sel ? A_BOLD : 0);
       });
+      env_item_vy[i] = g_emit_vy;
     }
     if (shown_opts == 0) {
       emit([&](int y) {
@@ -1377,6 +1604,9 @@ struct App {
         "  e            process env and stack EF_* options",
         "  d            raw lots dump",
         "  z            show / hide zero counters",
+        "  j/k          (env/stats) select item",
+        "  Enter        (env/stats) show description",
+        "  Esc          close description (or search / quit)",
         "  t            cycle sort (rate, name, value)",
         "  /            search (case-insensitive)",
         "  n / N        next / previous match",
@@ -1551,6 +1781,12 @@ struct App {
       next_match(-1);
       return true;
     }
+    if (ch == 27 && (env_doc_open || stat_doc_open)) {
+      env_doc_open = false;
+      stat_doc_open = false;
+      scroll = 0;
+      return true;
+    }
     if (ch == 27 && !search.empty()) {
       search.clear();
       search_buf.clear();
@@ -1559,6 +1795,60 @@ struct App {
       last_error.clear();
       return true;
     }
+
+    auto list_nav = [&](int n, int& sel, bool& doc_open) -> bool {
+      if (doc_open) {
+        if (ch == '\n' || ch == KEY_ENTER) {
+          doc_open = false;
+          scroll = 0;
+          return true;
+        }
+        return false;
+      }
+      int page = std::max(1, page_rows);
+      switch (ch) {
+        case 'j':
+        case KEY_DOWN:
+          if (n) sel = std::min(n - 1, sel + 1);
+          return true;
+        case 'k':
+        case KEY_UP:
+          sel = std::max(0, sel - 1);
+          return true;
+        case 4:
+        case KEY_NPAGE:
+          if (n) sel = std::min(n - 1, sel + page);
+          return true;
+        case 21:
+        case KEY_PPAGE:
+          sel = std::max(0, sel - page);
+          return true;
+        case 'g':
+        case KEY_HOME:
+          sel = 0;
+          return true;
+        case 'G':
+        case KEY_END:
+          if (n) sel = n - 1;
+          return true;
+        case '\n':
+        case KEY_ENTER:
+        case 'i':
+          if (n) {
+            doc_open = true;
+            scroll = 0;
+          }
+          return true;
+        default:
+          return false;
+      }
+    };
+    if (view == View::Env &&
+        list_nav(static_cast<int>(env_rows.size()), env_sel, env_doc_open))
+      return true;
+    if (view == View::Stats &&
+        list_nav(static_cast<int>(stat_rows.size()), stat_sel, stat_doc_open))
+      return true;
 
     if (handle_scroll(ch)) return true;
 
@@ -1590,30 +1880,40 @@ struct App {
       case 'o':
       case 'O':
         view = View::Overview;
+        env_doc_open = false;
+        stat_doc_open = false;
         scroll = 0;
         col_scroll = 0;
         break;
       case '\n':
       case KEY_ENTER:
         view = View::Detail;
+        env_doc_open = false;
+        stat_doc_open = false;
         scroll = 0;
         col_scroll = 0;
         break;
       case 's':
       case 'S':
         view = View::Stats;
+        env_doc_open = false;
+        stat_doc_open = false;
         scroll = 0;
         col_scroll = 0;
         break;
       case 'e':
       case 'E':
         view = View::Env;
+        env_doc_open = false;
+        stat_doc_open = false;
         scroll = 0;
         col_scroll = 0;
         break;
       case 'd':
       case 'D':
         view = View::Raw;
+        env_doc_open = false;
+        stat_doc_open = false;
         scroll = 0;
         col_scroll = 0;
         break;
@@ -1622,7 +1922,7 @@ struct App {
         break;
       case 'r':
       case 'R':
-        refresh_now();
+        if (!(env_doc_open || stat_doc_open)) refresh_now();
         break;
       case 'z':
       case 'Z':
@@ -1670,6 +1970,18 @@ struct App {
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
 
+    {
+      auto dr = collect_docs(cfg);
+      docs = parse_docs(dr.output);
+      if (docs.empty()) {
+        docs_status = dr.error.empty() ? "onload_stackdump doc: no EF_ entries"
+                                       : dr.error;
+      } else {
+        docs_status = std::to_string(docs.size()) + " EF_ docs from " +
+                      (cfg.docs_file.empty() ? cfg.cmd + " doc" : cfg.docs_file);
+      }
+    }
+
     initscr();
     cbreak();
     noecho();
@@ -1688,7 +2000,8 @@ struct App {
     while (running && !g_stop) {
       auto now = std::chrono::steady_clock::now();
       bool live = cfg.file.empty();
-      if (!paused && live && now >= next) {
+      bool reading_doc = env_doc_open || stat_doc_open;
+      if (!paused && live && !reading_doc && now >= next) {
         refresh_now();
         next = now + std::chrono::milliseconds(
                          static_cast<int>(cfg.interval_sec * 1000));

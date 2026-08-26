@@ -271,25 +271,26 @@ bool prepare_sudo(Config& cfg, std::string* err) {
   return set_err("sudo authentication failed");
 }
 
-CollectResult collect_lots(const Config& cfg) {
+CollectResult read_file_result(const std::string& path) {
   CollectResult r;
   auto t0 = std::chrono::steady_clock::now();
-
-  if (!cfg.file.empty()) {
-    std::ifstream in(cfg.file);
-    if (!in) {
-      r.error = "cannot open " + cfg.file;
-      r.status = 1;
-      return r;
-    }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    r.output = ss.str();
-    auto t1 = std::chrono::steady_clock::now();
-    r.elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+  std::ifstream in(path);
+  if (!in) {
+    r.error = "cannot open " + path;
+    r.status = 1;
     return r;
   }
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  r.output = ss.str();
+  auto t1 = std::chrono::steady_clock::now();
+  r.elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+  return r;
+}
 
+CollectResult run_onload(const Config& cfg, const std::vector<std::string>& extra,
+                         bool pass_stacks) {
+  CollectResult r;
   std::vector<std::string> args;
   std::string stdin_data;
   if (cfg.sudo) {
@@ -305,8 +306,10 @@ CollectResult collect_lots(const Config& cfg) {
     args.emplace_back("--");
   }
   args.push_back(cfg.cmd);
-  for (const auto& s : cfg.stacks) args.push_back(s);
-  args.emplace_back("lots");
+  if (pass_stacks) {
+    for (const auto& s : cfg.stacks) args.push_back(s);
+  }
+  args.insert(args.end(), extra.begin(), extra.end());
 
   int timeout = cfg.timeout_ms;
   if (cfg.sudo && timeout < 8000) timeout = 8000;
@@ -326,9 +329,36 @@ CollectResult collect_lots(const Config& cfg) {
     if (r.error.empty()) r.error = "sudo failed";
     r.output.clear();
   }
+  return r;
+}
+
+CollectResult collect_lots(const Config& cfg) {
+  if (!cfg.file.empty()) return read_file_result(cfg.file);
+
+  auto r = run_onload(cfg, {"lots"}, true);
   if (r.status != 0 && r.error.empty() && !r.output.empty() &&
       r.output.find("ci_netif") == std::string::npos) {
     r.error = first_line(r.output);
+  }
+  return r;
+}
+
+CollectResult collect_docs(const Config& cfg) {
+  if (!cfg.docs_file.empty()) return read_file_result(cfg.docs_file);
+
+  // `doc` is local help text; try without sudo first even if --sudo.
+  Config plain = cfg;
+  plain.sudo = false;
+  auto r = run_onload(plain, {"doc"}, false);
+  if (r.status == 0 && r.output.find("EF_") != std::string::npos) return r;
+  if (cfg.sudo) {
+    auto r2 = run_onload(cfg, {"doc"}, false);
+    if (r2.status == 0 && r2.output.find("EF_") != std::string::npos) return r2;
+    if (r.error.empty()) r = std::move(r2);
+  }
+  if (r.error.empty() && r.status != 0) {
+    r.error = r.output.empty() ? "onload_stackdump doc failed"
+                               : first_line(r.output);
   }
   return r;
 }

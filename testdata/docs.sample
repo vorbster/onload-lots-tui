@@ -1,0 +1,35 @@
+EF_ACCEPTQ_MAX_BACKLOG    (acceptq_max_backlog, per-stack)
+default: 4096
+
+Maximum value of 'backlog' argument in listen() call (accept queue maximum size). The value from /proc/sys/core/somaxconn is used by default.
+
+EF_CLUSTER_IGNORE         (cluster_ignore, per-stack)
+default: 0
+min: 0
+max: 1
+
+EF_CLUSTER_IGNORE is deprecated, use EF_CLUSTER_SIZE=0 to disable clustering. When set, this option instructs Onload to ignore attempts to use clusters and effectively ignore attempts to set SO_REUSEPORT.
+
+EF_CTPIO                  (ctpio, per-stack)
+default: 1
+min: 0
+max: 2
+
+Controls whether the CTPIO low-latency transmit mechanism is enabled:
+  0 - no (use DMA and/or PIO);
+  1 - enable CTPIO if available (default);
+  2 - enable CTPIO and fail stack creation if not available.
+Mode 1 will fall back to DMA or PIO if CTPIO is not currently available.  Mode 2 will fail to create the stack if the hardware supports CTPIO but CTPIO is not currently available.  On hardware that does not support CTPIO there is no difference between mode 1 and mode 2.
+In all cases, CTPIO is only be used for packets if length <= EF_CTPIO_MAX_FRAME_LEN and when the VI's transmit queue is empty.  If these conditions are not met DMA or PIO is used, even in mode 2.
+Note: CTPIO is currently only available on x86_64 systems.
+Note: Mode 2 will not prevent a stack from operating without CTPIO in the
+      event that CTPIO allocation is originally successful but then fails
+      after an adapter is rebooted or hotplugged while that stack exists.
+
+EF_SPIN_USEC              (ul_spin_usec, per-process)
+default: 0
+
+Sets the timeout in microseconds for spinning options.  Set this to to -1 to spin forever.  The spin timeout may also be set by the EF_POLL_USEC option.
+Spinning typically reduces latency and jitter substantially, and can also improve throughput.  However, in some applications spinning can harm performance; particularly application that have many threads.  When spinning is enabled you should normally dedicate a CPU core to each thread that spins.
+You can use the EF_*_SPIN options to selectively enable or disable spinning for each API and transport.  You can also use the onload_thread_set_spin() extension API to control spinning on a per-thread and per-API basis.
+

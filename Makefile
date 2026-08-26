@@ -19,10 +19,10 @@ $(BIN): $(OBJ)
 src/%.o: src/%.cpp
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -c -o $@ $<
 
-src/main.o: src/main.cpp src/collector.hpp src/parser.hpp src/tui.hpp src/model.hpp
+src/main.o: src/main.cpp src/collector.hpp src/parser.hpp src/tui.hpp src/model.hpp src/stat_docs.hpp
 src/parser.o: src/parser.cpp src/parser.hpp src/model.hpp
 src/collector.o: src/collector.cpp src/collector.hpp src/model.hpp
-src/tui.o: src/tui.cpp src/tui.hpp src/collector.hpp src/parser.hpp src/model.hpp
+src/tui.o: src/tui.cpp src/tui.hpp src/collector.hpp src/parser.hpp src/model.hpp src/stat_docs.hpp
 
 test: $(BIN)
 	./$(BIN) --self-test --file testdata/lots.sample

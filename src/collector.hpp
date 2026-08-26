@@ -14,6 +14,7 @@ struct CollectResult {
 };
 
 CollectResult collect_lots(const Config& cfg);
+CollectResult collect_docs(const Config& cfg);
 
 // Prompt / validate sudo so only onload_stackdump runs as root.
 // Uses `sudo -n` when a password is not required; otherwise reads a

@@ -228,6 +228,16 @@ inline std::string join_pids(const std::vector<int>& pids) {
   return os.str();
 }
 
+struct OptDoc {
+  std::string name;
+  std::string alias;
+  std::string scope;
+  std::string def;
+  std::string min;
+  std::string max;
+  std::string description;
+};
+
 struct Config {
   std::string cmd = "onload_stackdump";
   std::vector<std::string> stacks;  // optional stack-id filters
@@ -239,6 +249,7 @@ struct Config {
   bool sudo = false;                // wrap onload_stackdump only
   bool sudo_nopass = false;         // sudo -n is enough (NOPASSWD / ticket)
   std::string sudo_password;        // fed to sudo -S; never on argv
+  std::string docs_file;            // parse saved `onload_stackdump doc`
 };
 
 enum class View { Overview, Detail, Stats, Env, Raw, Help };

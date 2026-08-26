@@ -461,4 +461,66 @@ DumpSnapshot parse_lots(const std::string& text) {
   return dump;
 }
 
+std::map<std::string, OptDoc> parse_docs(const std::string& text) {
+  std::map<std::string, OptDoc> out;
+  static const std::regex re_head(
+      R"(^(EF_[A-Z0-9_]+)\s+\(([^,]+),\s*([^)]+)\)\s*$)");
+  std::istringstream in(text);
+  std::string line;
+  OptDoc cur;
+  bool have = false;
+  bool in_desc = false;
+
+  auto flush = [&] {
+    if (!have || cur.name.empty()) return;
+    while (!cur.description.empty() &&
+           (cur.description.back() == '\n' || cur.description.back() == '\r' ||
+            cur.description.back() == ' '))
+      cur.description.pop_back();
+    while (!cur.description.empty() && cur.description.front() == '\n')
+      cur.description.erase(cur.description.begin());
+    out[cur.name] = std::move(cur);
+    cur = {};
+    have = false;
+    in_desc = false;
+  };
+
+  while (std::getline(in, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    std::smatch m;
+    if (std::regex_match(line, m, re_head)) {
+      flush();
+      cur.name = m[1].str();
+      cur.alias = trim(m[2].str());
+      cur.scope = trim(m[3].str());
+      have = true;
+      in_desc = false;
+      continue;
+    }
+    if (!have) continue;
+    std::string t = trim(line);
+    if (!in_desc) {
+      if (t.empty()) {
+        in_desc = true;
+        continue;
+      }
+      if (t.compare(0, 8, "default:") == 0)
+        cur.def = trim(t.substr(8));
+      else if (t.compare(0, 4, "min:") == 0)
+        cur.min = trim(t.substr(4));
+      else if (t.compare(0, 4, "max:") == 0)
+        cur.max = trim(t.substr(4));
+      else {
+        in_desc = true;
+        cur.description = line;
+      }
+      continue;
+    }
+    if (!cur.description.empty()) cur.description.push_back('\n');
+    cur.description += line;
+  }
+  flush();
+  return out;
+}
+
 }  // namespace lots

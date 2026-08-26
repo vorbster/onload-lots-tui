@@ -1,11 +1,14 @@
 #include "collector.hpp"
 #include "parser.hpp"
+#include "stat_docs.hpp"
 #include "tui.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <sys/stat.h>
 
@@ -23,6 +26,7 @@ void usage(const char* argv0) {
       << "  -c, --cmd PATH       onload_stackdump binary\n"
       << "  -s, --sudo           run onload_stackdump via sudo (not the TUI)\n"
       << "  -f, --file PATH      parse a saved lots dump (no launch)\n"
+      << "      --docs PATH      parse a saved onload_stackdump doc file\n"
       << "      --once           print a parsed snapshot and exit\n"
       << "      --self-test      parse testdata and check invariants\n"
       << "  -h, --help           this help\n"
@@ -152,6 +156,45 @@ int self_test(const std::string& path) {
     expect(false, "parsed UDP or TCP sockets");
   }
 
+  {
+    std::ifstream in("testdata/docs.sample");
+    expect((bool)in, "testdata/docs.sample");
+    if (in) {
+      std::ostringstream ss;
+      ss << in.rdbuf();
+      auto d = lots::parse_docs(ss.str());
+      expect(d.size() == 4, "four doc entries");
+      expect(d.count("EF_CTPIO") == 1, "EF_CTPIO doc");
+      if (d.count("EF_CTPIO")) {
+        expect(d["EF_CTPIO"].scope == "per-stack", "ctpio scope");
+        expect(d["EF_CTPIO"].def == "1", "ctpio default");
+        expect(d["EF_CTPIO"].min == "0", "ctpio min");
+        expect(d["EF_CTPIO"].max == "2", "ctpio max");
+        expect(d["EF_CTPIO"].description.find("CTPIO") != std::string::npos,
+               "ctpio description");
+      }
+      expect(d.count("EF_CLUSTER_IGNORE") == 1, "cluster ignore doc");
+      if (d.count("EF_CLUSTER_IGNORE")) {
+        expect(d["EF_CLUSTER_IGNORE"].description.find("deprecated") !=
+                   std::string::npos,
+               "description may start with EF_");
+      }
+    }
+  }
+
+  {
+    expect(lots::stat_description_count() >= 400, "hardcoded stat docs");
+    const char* kp = lots::stat_description("k_polls");
+    expect(kp && std::string(kp).find("event queue") != std::string::npos,
+           "k_polls description");
+    const char* te = lots::stat_description("TCP_ESTABLISHED");
+    expect(te && std::string(te).find("established") != std::string::npos,
+           "TCP_ESTABLISHED description");
+    const char* longn =
+        lots::stat_description("tcp_shared_local_ports_skipped_in_use");
+    expect(longn != nullptr, "longest counter has a description");
+  }
+
   if (!dump.stacks.empty()) {
     const auto& s = dump.stacks[0];
     std::cout << "self-test ok  stacks=" << dump.stacks.size()
@@ -185,6 +228,8 @@ int main(int argc, char** argv) {
       cfg.cmd = need(a.c_str());
     } else if (a == "-f" || a == "--file") {
       cfg.file = need(a.c_str());
+    } else if (a == "--docs") {
+      cfg.docs_file = need(a.c_str());
     } else if (a == "-s" || a == "--sudo") {
       cfg.sudo = true;
     } else if (a == "--once") {

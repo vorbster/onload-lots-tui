@@ -70,6 +70,7 @@ Print a text snapshot and exit:
 | `-c, --cmd PATH` | `onload_stackdump` binary |
 | `-s, --sudo` | Run only `onload_stackdump` via `sudo` |
 | `-f, --file PATH` | Parse a saved lots dump instead of launching |
+| `--docs PATH` | Parse a saved `onload_stackdump doc` file instead of launching |
 | `--once` | Print a parsed snapshot and exit |
 | `-h, --help` | Usage |
 
@@ -110,8 +111,8 @@ Example sudoers fragment so operators do not need a password:
 |---|---|
 | `o` | **Overview** — one card per stack (pkt buf, RX/TX rates, VI meters) |
 | Enter | **Gauges** — packet buffers, VIs, rate histogram + sparklines, UDP/TCP sockets |
-| `s` | **Stats** — every `ci_*_stats` counter: value, `/s`, sparkline |
-| `e` | **Env** — process environment (`EF_*`, `LD_PRELOAD`, `TP_LOG`) and stack options |
+| `s` | **Stats** — every `ci_*_stats` counter: value, `/s`, sparkline. `j`/`k` select; Enter shows the counter description |
+| `e` | **Env** — process environment and stack options. `j`/`k` select a variable; Enter shows its `onload_stackdump doc` description |
 | `d` | **Raw** — the full `lots` text |
 | `?` | Help |
 
@@ -131,8 +132,9 @@ descriptors (a full ring is healthy); TXQ fill is backlog.
 | `f` | Load a lots file (`~` expanded; empty path = live) |
 | `Tab` | Next stack |
 | `Shift-Tab` / `p` | Previous stack |
-| `o` `s` `e` `d` / Enter | Overview / stats / env / raw dump / gauges |
-| `z` | Show / hide zero counters (stats view) |
+| `o` `s` `e` `d` | Overview / stats / env / raw dump |
+| Enter | Gauges, or (env/stats) description of the selected item |
+| `z` | Show / hide zero counters / options |
 | `t` | Cycle stats sort: rate, name, value |
 | `/` | Search (case-insensitive substring) |
 | `n` / `N` | Next / previous match |
@@ -162,7 +164,9 @@ onload-lots-tui/
     parser.cpp / parser.hpp
     collector.cpp / collector.hpp
     tui.cpp / tui.hpp
+    stat_docs.hpp            # hardcoded onload_stackdump describe_stats text
   testdata/
     lots.sample          # UDP multicast dump
     lots.tcp.sample      # TCP listen + established dump
+    docs.sample          # snippet of `onload_stackdump doc`
 ```
